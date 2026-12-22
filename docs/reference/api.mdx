@@ -1,0 +1,66 @@
+---
+title: API
+description: Everything each entry point exports.
+---
+
+## wrongturn
+
+### `defineEval(spec)`
+
+Default-export the result from a `*.eval.ts` file.
+
+| Field | |
+|---|---|
+| `name` | Used in output and to match a saved run |
+| `cases` | `{ id, category?, input, expected }[]`. At least one, with unique ids |
+| `task(input, { modelId, run })` | Runs the harness once and returns its output |
+| `scorers` | Any mix of `check` and `judged`, with unique names |
+| `trace?(output)` | Steps, tools and tokens, when the output is not an `AgentTrace` |
+| `runs?` | Repeats per case. Default 1 |
+| `concurrency?` | Cases in flight. Default 4 |
+
+### `defineConfig(config)`
+
+Default-export the result from `wrongturn.config.ts`.
+
+| Field | |
+|---|---|
+| `evalsDir?` | Default `evals` |
+| `judge?(modelId)` | Builds the judge, or returns undefined to skip judge scorers |
+| `reporters?` | See [Reporters](../guides/reporters.mdx) |
+
+### Scoring
+
+- `check(name, score)` and `judged(name, score)` make a scorer. `score` gets `{ input, output, expected, caseId }`, and a judged one also gets `judge`.
+- `pass(reason)`, `fail(reason)` and `fraction(passed, total, reason)` make a score.
+
+### Traces
+
+- `traceOf(...traces)` adds up several `AgentTrace`s for the `trace` field.
+- `toolResultTexts(trace)` is each tool result as text, in order.
+
+### Running from code
+
+- `runEval(definition, { runs, modelId, judge, reporters })` returns an `EvalResult`. For some of the cases, pass `{ ...definition, cases }`.
+- `summarise(cases)` gives scorer means, flips, errors and mean cost.
+- `consoleReporter(write?)` is the default output.
+
+## wrongturn/ai-sdk
+
+- `runAgent(request)` takes what `generateText` takes and returns an `AgentTrace`, also when its `timeout` cuts the run off.
+- `createJudge({ model, modelId, maxOutputTokens? })` returns a `Judge` with `passFail(prompt)` and `ask(prompt, schema)`.
+
+Needs `ai` 7 and `zod` 4.
+
+## wrongturn/scorers
+
+`calls`, `neverCalls`, `maxCalls`, `maxSteps`, `cleanCalls`, `finished`, `says` and `neverSays`, or all of them as `traceScorers`. Also `groundedNumbers(sources?)` and `figuresIn(text)`. See [Scorers](../concepts/scorers.mdx).
+
+## wrongturn/replay
+
+- `defineReplay(spec)`, default-exported from a `*.replay.ts` file. See [Replay](../guides/replay.mdx).
+- `runReplay`, `writeReplay`, `readReplay` and `reportLabels` are the steps the CLI takes, for use from code.
+
+## wrongturn/braintrust
+
+- `braintrustReporter({ project })`. Needs the `braintrust` package.

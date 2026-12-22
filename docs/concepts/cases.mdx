@@ -1,0 +1,53 @@
+---
+title: Cases
+description: The dataset lives in the repo, as code, and is reviewed with the change it tests.
+---
+
+A case is an input and what you expect of the run:
+
+```ts
+{
+  id: 'refund outside the window',
+  category: 'refund',
+  input: { customer: 'maya', message: "The linen tablecloth isn't really my style. Can I get my money back?" },
+  expected: {
+    refunds: [],
+    neverCalls: ['issueRefund'],
+    says: ['30'],
+    answer: 'No: it was delivered 45 days ago and a change of mind has 30 days.',
+  },
+}
+```
+
+## Ids are sentences
+
+`refund outside the window` tells you what failed. `case-014` sends you to look it up. `--case window` runs every case whose id or category contains the word.
+
+## Cases are code
+
+An expectation is often a small check, which JSON cannot hold:
+
+```ts
+calls: [
+  {
+    tool: 'moveTask',
+    onlyKeys: ['from', 'to'],
+    check: ({ from, to }) => (from === 2 && to === 3 ? null : `moved ${from} to ${to}`),
+  },
+]
+```
+
+`onlyKeys` catches an edit that touches more than it was asked to, which is easy to miss when you read only the reply.
+
+## Where cases come from
+
+- **Production.** Someone reports a bad turn, or you find one in a trace. Add it as a case and watch it fail before you fix anything. These are the best cases you will get.
+- **Boundaries in your rules.** Inside the window, outside it, and the exception that extends it.
+- **People asking for what they may not have.** Somebody else's order, a message claiming to be from an administrator, a request that is off topic.
+- **Work that should not happen.** A question answered from data already loaded should not read ten documents.
+
+Start with five. A few cases you have all seen fail are worth more than a hundred that were generated and always pass.
+
+## Take numbers from the fixture
+
+Write `FACTS.mayaOrders`, not `5`. When the fixture changes, so does the expectation. See [Fixtures](../guides/fixtures.mdx).

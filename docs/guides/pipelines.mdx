@@ -1,0 +1,34 @@
+---
+title: Pipelines
+description: Give each model stage its own eval, and score it by the kind of stage it is.
+---
+
+When several model calls feed each other, an end-to-end score tells you something broke and not where. Give each stage a directory laid out like an agent's:
+
+```text
+evals/
+  report/
+    extract-claims/    extract-claims.eval.ts   cases/  driver/  scorers/
+    check-claims/
+    write-summary/
+```
+
+`wrongturn run report` runs the pipeline. `wrongturn run report/check-claims` runs one stage.
+
+Feed every stage from the same fixture. What one stage should produce is what the next one is given, so a stage is tested on good input even while the one before it is broken.
+
+## Three kinds of stage
+
+| Kind | Example | Score it with |
+|---|---|---|
+| **Judge**: a yes or no per entry | Does this quote support this claim? | Exact match with hand-written verdicts, over 5 runs |
+| **Reader**: structured output from one input | Extract the claims from this article | Mechanical checks first (quotes are verbatim, ids resolve), then recall of what the fixture labels |
+| **Writer**: no single right answer | Summarise the findings | Checks on shape and grounded facts, then an LLM judge |
+
+## Test pairs, not only verdicts
+
+For a stage that judges, add cases that should get the *same* verdict: one complaint told politely and angrily, or evidence of the same strength for and against. A stage can have a good average and still be stricter on one side. `SameVerdict` in the triage example does this.
+
+## Keep a table of what has no eval
+
+List every stage in the README, with "none yet" where that is true. It stops a green run from suggesting more than it covers.

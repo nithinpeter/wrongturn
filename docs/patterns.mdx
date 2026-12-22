@@ -1,0 +1,49 @@
+---
+title: Patterns
+description: The whole approach on one page. The library is small so that these can be the point.
+---
+
+## Setting it up
+
+1. **The eval imports the production harness.** Never a copy of the prompt or the schemas.
+2. **Cases, driver and scorers are separate files.** They change for different reasons: cases with the product, the driver with the harness, scorers when you learn a new way to fail.
+3. **Cases are code, in the repo**, reviewed with the change they test.
+4. **One fixture world.** A person writes its facts and a unit test checks them.
+5. **Stand in for data, network and clock.** Nothing else.
+
+## Scoring
+
+6. **Record the path**, not only the reply.
+7. **Score the state, not the claim.** Check what the agent changed.
+8. **Every score has a reason** someone can act on.
+9. **Gate on checks. Read judges as a series.**
+10. **The judge is fixed, of another model family, and fails when it cannot answer.**
+
+## Reading results
+
+11. **Repeat borderline cases, one after another**, and count flips.
+12. **Compare steps and tokens, not seconds.**
+13. **Watch a new case fail before you fix it.** Then break the harness on purpose now and then, to check the eval still notices.
+14. **Replay real inputs to learn how often.** Label blind, and decide on inputs you did not read while making the change.
+
+## Fixing what you find
+
+15. **Fix the schema before you plead in the prompt.** Models tend to fill in optional fields. If a combination of fields is wrong, make it impossible, or ignore the harmless part.
+16. **Do not reject what the model cannot correct.** Faced with an error it cannot act on, a model may repeat the same call until the step cap. `demo/careless` does this in the case `someone else's order`.
+17. **One eval system.** A throwaway script answers a question once. A case answers it on every run from then on.
+
+## An agent's directory
+
+```text
+evals/<agent>/
+  <agent>.eval.ts     one defineEval
+  cases/              one file per category, with an index
+  driver/run.ts       one case in, one run of the harness out
+  scorers/            one file per scorer
+  README.md
+```
+
+End each README with two sections:
+
+- **Reading a failure**: each message, and what usually causes it.
+- **Known gaps**: what this eval cannot see. Somebody will otherwise assume it can.

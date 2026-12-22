@@ -1,0 +1,34 @@
+---
+title: Design notes
+description: What a library can hold, what it cannot, and the choices that are not obvious from the API.
+---
+
+This library comes from building and running production agent harnesses. These are the decisions behind it.
+
+## What is in, and what is yours
+
+The library is about a dozen small modules: the recorder, the runner, scoring, judges, the summary, comparison and replay. Drivers, fixtures and domain scorers stay with you. They are most of the work and most of the value.
+
+## How it runs
+
+- **The runner is its own.** An eval platform is a reporter, so the core runs without an account.
+- **Repeats are always sequential.** It is how the runner works, not a concurrency setting each eval has to remember.
+- **`check` and `judged` are different kinds.** "Never gate on a judge" is not a rule to remember: `--gate` cannot see them.
+- **Flips are reported.** Nobody has to count them by eye.
+- **Overrides are arguments.** `--model` reaches the task as `modelId`, not through an environment variable.
+
+## Choices worth knowing
+
+- **The timeout wins over the loop.** A tool that ignores its abort signal cannot hold a run open. The abandoned call may still finish in the background, so drivers copy the state they return.
+- **A gate needs something to have been checked.** No cases, no runs or only judges is a failure. So is a score that is not a number.
+- **A broken reporter costs nothing.** It is reported, and the results and the gate stand.
+- **A forbidden call counts even when it was refused.** The guard in your tool worked, but the agent still tried.
+- **Scorers skip by returning `null`.** One list serves every case, and a skipped case does not raise the average.
+- **Expectations are fields, not assertions.** A case stays readable as data, and new scorers do not touch old cases.
+
+## Not here, on purpose
+
+- **A prompt registry.** See [Why not a prompt platform?](./platforms.mdx)
+- **A dashboard.** Use a reporter.
+- **Generated cases.** They tend to be easy in the same way. Take cases from production.
+- **An overall score.** An average of unlike things hides the one that broke.

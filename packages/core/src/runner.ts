@@ -1,0 +1,200 @@
+import { type EvalDefinition, requireCount } from './define.js';
+import { messageOf } from './message-of.js';
+import { isAgentTrace, traceOf } from './trace.js';
+import type {
+  CaseResult,
+  CaseRun,
+  EvalCase,
+  EvalResult,
+  Judge,
+  Reporter,
+  RunTrace,
+  ScoreResult,
+  Scorer,
+} from './types.js';
+
+export interface RunOptions {
+  runs?: number;
+  modelId?: string;
+  judge?: Judge;
+  reporters?: Reporter[];
+}
+
+/** Works through `items` with at most `limit` in flight, keeping their order. */
+export async function pool<T, R>(
+  items: readonly T[],
+  limit: number,
+  work: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = [];
+  let next = 0;
+
+  async function worker(): Promise<void> {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index]!);
+    }
+  }
+
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+function isScore(value: unknown): boolean {
+  return typeof value === 'number' && value >= 0 && value <= 1;
+}
+
+/** A scorer that throws or gives no usable score scores 0. A judgement that could not be made is never a pass. */
+async function applyScorer(
+  scorer: Scorer<unknown, unknown, unknown>,
+  evalCase: EvalCase<unknown, unknown>,
+  output: unknown,
+  judge: Judge | undefined
+): Promise<ScoreResult | null> {
+  const { name, kind } = scorer;
+  const args = {
+    input: evalCase.input,
+    output,
+    expected: evalCase.expected,
+    caseId: evalCase.id,
+  };
+
+  try {
+    let value;
+    if (scorer.kind === 'check') value = await scorer.score(args);
+    else if (judge) value = await scorer.score({ ...args, judge });
+    else return null;
+
+    if (value === null) return null;
+    if (!isScore(value?.score)) {
+      const reason = `gave no score from 0 to 1, but ${value?.score}: ${value?.reason}`;
+      return { name, kind, score: 0, reason };
+    }
+    return { name, kind, score: value.score, reason: value.reason };
+  } catch (error) {
+    const who = kind === 'judge' ? 'judge failed' : 'scorer threw';
+    return { name, kind, score: 0, reason: `${who}: ${messageOf(error)}` };
+  }
+}
+
+function traceFor(spec: EvalDefinition, output: unknown): RunTrace | undefined {
+  if (spec.trace) return spec.trace(output);
+  return isAgentTrace(output) ? traceOf(output) : undefined;
+}
+
+async function runCase(
+  spec: EvalDefinition,
+  evalCase: EvalCase<unknown, unknown>,
+  run: number,
+  { modelId, judge }: RunOptions
+): Promise<CaseRun> {
+  const startedAt = performance.now();
+  const caseRun: CaseRun = { run, durationMs: 0, scores: [] };
+
+  try {
+    caseRun.output = await spec.task(evalCase.input, { modelId, run });
+  } catch (error) {
+    caseRun.error = messageOf(error);
+  }
+  caseRun.durationMs = Math.round(performance.now() - startedAt);
+  if (caseRun.error !== undefined) return caseRun;
+
+  try {
+    caseRun.trace = traceFor(spec, caseRun.output);
+  } catch (error) {
+    caseRun.error = `trace: ${messageOf(error)}`;
+    return caseRun;
+  }
+
+  const scores = await Promise.all(
+    spec.scorers.map((scorer) => applyScorer(scorer, evalCase, caseRun.output, judge))
+  );
+  caseRun.scores = scores.filter((score) => score !== null);
+
+  return caseRun;
+}
+
+/** The part of `provider/model` before the slash. */
+function familyOf(modelId: string | undefined): string | undefined {
+  return modelId?.includes('/') ? modelId.split('/')[0] : undefined;
+}
+
+function sameFamilyWarning(
+  cases: CaseResult[],
+  { judge, modelId }: RunOptions
+): string[] {
+  const judgeFamily = familyOf(judge?.modelId);
+  const runs = cases.flatMap((result) => result.runs);
+  const usedJudge = runs.some((run) => run.scores.some((score) => score.kind === 'judge'));
+  if (!judge || !judgeFamily || !usedJudge) return [];
+
+  const judgedModel = [modelId, ...runs.map((run) => run.trace?.modelId)].find(
+    (candidate) => familyOf(candidate) === judgeFamily
+  );
+
+  return judgedModel
+    ? [`${judge.modelId} is judging ${judgedModel}: use a judge from another model family.`]
+    : [];
+}
+
+/** Runs every case of one eval. */
+export async function runEval(
+  spec: EvalDefinition,
+  options: RunOptions = {}
+): Promise<EvalResult> {
+  const runs = options.runs ?? spec.runs ?? 1;
+  requireCount('runs', runs);
+
+  const reporters = options.reporters ?? [];
+  // A set, because a reporter that is down fails the same way on every run.
+  const reporterErrors = new Set<string>();
+  const startedAt = new Date().toISOString();
+
+  /** A reporter that fails must not cost the results of model calls already paid for. */
+  async function report(send: (reporter: Reporter) => void | Promise<void>): Promise<void> {
+    for (const reporter of reporters) {
+      try {
+        await send(reporter);
+      } catch (error) {
+        reporterErrors.add(messageOf(error));
+      }
+    }
+  }
+
+  const cases = await pool(spec.cases, spec.concurrency ?? 4, async (evalCase) => {
+    const result: CaseResult = {
+      id: evalCase.id,
+      category: evalCase.category,
+      input: evalCase.input,
+      expected: evalCase.expected,
+      runs: [],
+    };
+
+    // One after another: providers can answer identical requests in flight
+    // together identically, and then a repeat measures nothing.
+    for (let run = 0; run < runs; run++) {
+      const caseRun = await runCase(spec, evalCase, run, options);
+      result.runs.push(caseRun);
+      await report((reporter) => reporter.onRun?.(spec.name, result, caseRun));
+    }
+
+    return result;
+  });
+
+  const evalResult: EvalResult = {
+    name: spec.name,
+    startedAt,
+    model: options.modelId ?? 'production',
+    judgeModel: options.judge?.modelId,
+    cases,
+    skippedJudges: options.judge
+      ? []
+      : spec.scorers.filter(({ kind }) => kind === 'judge').map(({ name }) => name),
+    warnings: sameFamilyWarning(cases, options),
+    reporterErrors: [],
+  };
+
+  await report((reporter) => reporter.onEval?.(evalResult));
+  evalResult.reporterErrors = [...reporterErrors];
+  return evalResult;
+}

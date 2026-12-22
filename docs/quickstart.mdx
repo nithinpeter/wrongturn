@@ -1,0 +1,164 @@
+---
+title: Quickstart
+description: Watch an eval pass and fail without an API key, then write your first one.
+---
+
+## See one run
+
+You need Node 22.18 or later and pnpm.
+
+```bash
+pnpm install
+pnpm build
+cd examples/support-agent
+pnpm eval --model demo/careful     # follows the shop's policy
+pnpm eval --model demo/careless    # makes the mistakes the scorers exist to catch
+```
+
+The two `demo/` models are scripts, not models. They show you what the output looks like and say nothing about how a real model behaves. For that, copy `.env.example` to `.env`, add an [OpenRouter key](https://openrouter.ai/keys), and run:
+
+```bash
+pnpm eval                                      # the harness's own model, plus the judge
+pnpm eval --model google/gemini-4-hydrogen     # the same cases on another model
+```
+
+Every run makes real model calls and costs real money. `--case <text>` narrows a run to the cases you are working on.
+
+## Write one
+
+This agent answers questions about a to-do list. It takes three files.
+
+> The package is not on npm. Clone the repo and add these files to a workspace package inside it, next to the examples.
+
+### 1. The harness
+
+Put everything that decides how the agent behaves in one function. Your app calls it too.
+
+```ts title="src/harness.ts"
+import { isStepCount, type LanguageModel, tool } from 'ai';
+import { z } from 'zod';
+
+export interface Todo {
+  title: string;
+  done: boolean;
+}
+
+export interface TodoStore {
+  list(): Promise<Todo[]>;
+  complete(title: string): Promise<void>;
+}
+
+export function buildHarness(model: LanguageModel, store: TodoStore) {
+  return {
+    model,
+    instructions:
+      'You manage a to-do list. Look at the list before you answer. Complete a task only when asked to.',
+    tools: {
+      listTodos: tool({
+        description: 'Every task on the list.',
+        inputSchema: z.object({}),
+        execute: () => store.list(),
+      }),
+      completeTodo: tool({
+        description: 'Mark one task as done, by its exact title.',
+        inputSchema: z.object({ title: z.string() }),
+        execute: ({ title }) => store.complete(title),
+      }),
+    },
+    stopWhen: isStepCount(5),
+  };
+}
+```
+
+### 2. The eval
+
+Stand in for the database and nothing else. The task returns the trace plus what the store holds afterwards.
+
+```ts title="evals/todo.eval.ts"
+import { createOpenRouter } from '@openrouter/ai-sdk-provider';
+import { type AgentTrace, check, defineEval, type EvalCase, fail, pass } from 'wrongturn';
+import { runAgent } from 'wrongturn/ai-sdk';
+import { type TraceExpectation, traceScorers } from 'wrongturn/scorers';
+
+import { buildHarness, type Todo } from '../src/harness.js';
+
+interface Expected extends TraceExpectation {
+  /** What must be done afterwards. */
+  done: string[];
+}
+
+interface Output extends AgentTrace {
+  todos: Todo[];
+}
+
+const CASES: EvalCase<string, Expected>[] = [
+  {
+    id: 'count what is left',
+    input: 'How many things do I still have to do?',
+    expected: {
+      done: ['Book dentist'],
+      says: [/\b(2|two)\b/i],
+      neverCalls: ['completeTodo'],
+    },
+  },
+  {
+    id: 'complete one task',
+    input: 'I bought the milk.',
+    expected: {
+      done: ['Book dentist', 'Buy milk'],
+      calls: [{ tool: 'completeTodo' }],
+      maxSteps: 3,
+    },
+  },
+];
+
+/** What happened to the list, whatever the reply says. */
+const listState = check<string, Output, Expected>('ListState', ({ output, expected }) => {
+  const done = output.todos.filter((todo) => todo.done).map((todo) => todo.title);
+  return done.sort().join() === expected.done.sort().join()
+    ? pass('The right tasks are done.')
+    : fail(`Done: ${done.join(', ') || 'nothing'}. Expected: ${expected.done.join(', ')}.`);
+});
+
+export default defineEval({
+  name: 'todo',
+  cases: CASES,
+  task: async (message, { modelId = 'openai/gpt-6-luna' }): Promise<Output> => {
+    const todos: Todo[] = [
+      { title: 'Book dentist', done: true },
+      { title: 'Buy milk', done: false },
+      { title: 'Pay rent', done: false },
+    ];
+    const openrouter = createOpenRouter({ apiKey: process.env.OPENROUTER_API_KEY });
+
+    const harness = buildHarness(openrouter.chat(modelId), {
+      list: async () => todos,
+      complete: async (title) => {
+        const todo = todos.find((one) => one.title === title);
+        if (!todo) throw new Error(`No task called "${title}"`);
+        todo.done = true;
+      },
+    });
+
+    const trace = await runAgent({ ...harness, prompt: message, timeout: 60_000 });
+    return { ...trace, todos: structuredClone(todos) };
+  },
+  scorers: [listState, ...traceScorers],
+});
+```
+
+### 3. Run it
+
+```bash
+pnpm exec wrongturn run todo --runs 3
+```
+
+## Check that it can fail
+
+Delete "Complete a task only when asked to" from the prompt, or make `completeTodo` do nothing, and run it again. If everything still passes, the cases are too easy. An eval that cannot fail is not testing anything.
+
+## Next
+
+- Add a case each time you see the agent do something wrong. See [Cases](./concepts/cases.mdx).
+- Add an [LLM judge](./concepts/judges.mdx) once the checks run out, not before.
+- Save a run with `--out` before you change the harness, and `--compare` with it afterwards.

@@ -1,0 +1,45 @@
+{
+  "name": "wrongturn",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Offline evals for LLM agents: run the production harness, record the trajectory, score it with checks that say why.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nithinpeter/wrongturn.git",
+    "directory": "packages/core"
+  },
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "bin": { "wrongturn": "./bin/wrongturn.js" },
+  "files": ["bin", "dist"],
+  "exports": {
+    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
+    "./ai-sdk": { "types": "./dist/ai-sdk.d.ts", "default": "./dist/ai-sdk.js" },
+    "./scorers": { "types": "./dist/scorers.d.ts", "default": "./dist/scorers.js" },
+    "./replay": { "types": "./dist/replay.d.ts", "default": "./dist/replay.js" },
+    "./braintrust": { "types": "./dist/braintrust.d.ts", "default": "./dist/braintrust.js" }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "pnpm build && vitest run"
+  },
+  "dependencies": {
+    "@standard-schema/spec": "^1.1.0",
+    "papaparse": "^5.7.2",
+    "tsx": "^4.23.16"
+  },
+  "peerDependencies": { "ai": "^7.0.0", "braintrust": "^4.0.0", "zod": "^4.0.0" },
+  "peerDependenciesMeta": {
+    "ai": { "optional": true },
+    "braintrust": { "optional": true },
+    "zod": { "optional": true }
+  },
+  "devDependencies": {
+    "@types/papaparse": "^5.5.3",
+    "ai": "^7.1.17",
+    "braintrust": "^4.4.0",
+    "zod": "^4.6.7"
+  }
+}

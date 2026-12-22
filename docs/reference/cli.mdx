@@ -1,0 +1,52 @@
+---
+title: CLI
+description: Every command and flag of wrongturn.
+---
+
+`wrongturn` reads `wrongturn.config.ts` and `.env` from the current directory. Variables already set win over `.env`.
+
+## run
+
+```bash
+wrongturn run [path] [flags]
+```
+
+Runs every `*.eval.ts` under `evals/`, or under `evals/<path>`. The path can also name one file: `support/support`.
+
+| Flag | |
+|---|---|
+| `--case <text>` | Only cases whose id or category contains it, ignoring case |
+| `--runs <n>` | Repeat each case, one after another. Overrides the eval's `runs` |
+| `--model <id>` | Passed to the task as `modelId`. Without it the task gets undefined and uses production's model |
+| `--judge-model <id>` | Passed to the config's `judge` |
+| `--no-judge` | Leave judge scorers out |
+| `--local` | Leave the configured reporters out |
+| `--out <file>` | Save every input, output, trace and score as JSON, after each eval |
+| `--compare <file>` | Show what moved since a file saved with `--out` |
+| `--gate [share]` | Exit 1 when a check's mean is below the share (default 1), a run failed, or an eval had no check that scored |
+
+Every eval file is loaded before the first one runs, so a broken file costs no model calls.
+
+## replay
+
+```bash
+wrongturn replay <path> [--model <id>] [--limit <n>] [--out-dir <directory>]
+```
+
+Runs one `*.replay.ts`. Writes `results.json` and `to-label.csv` to `.evals/<name>/<time>/` unless `--out-dir` says otherwise. Stops if that directory already has a sheet.
+
+## report
+
+```bash
+wrongturn report <to-label.csv>
+```
+
+Scores the rows with a `human` label. Reads `results.json` from the same directory. Rows without a label are ignored.
+
+## Exit codes
+
+| Code | |
+|---|---|
+| 0 | It ran. Without `--gate`, failing scores still exit 0 |
+| 1 | The gate failed, every replay item failed, or something threw |
+| 2 | The command was wrong: an unknown flag, a bad value, no eval at the path, a `--compare` file it cannot read |

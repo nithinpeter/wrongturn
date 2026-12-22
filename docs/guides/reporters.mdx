@@ -1,0 +1,46 @@
+---
+title: Reporters
+description: Send results to a platform without making it the owner of your cases.
+---
+
+The console reporter is always on. Others are added in `wrongturn.config.ts`, and `--local` leaves them out.
+
+## Braintrust
+
+```ts
+import { defineConfig } from 'wrongturn';
+import { braintrustReporter } from 'wrongturn/braintrust';
+
+export default defineConfig({
+  reporters: process.env.BRAINTRUST_API_KEY ? [braintrustReporter({ project: 'Support agent' })] : [],
+});
+```
+
+Each run becomes an experiment, with a row per case and repeat: scores with their reasons, tools, steps and tokens. Use the project your agent's production traces go to, so a run sits beside the traffic it is meant to predict.
+
+It sends inputs and outputs. Check what is in them before you turn it on for replayed data.
+
+## Your own
+
+A reporter has two optional methods. This one posts the summary somewhere:
+
+```ts
+import { type Reporter, summarise } from 'wrongturn';
+
+export const webhook = (url: string): Reporter => ({
+  async onEval(result) {
+    const { scorers, flips } = summarise(result.cases);
+    await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        eval: result.name,
+        scores: Object.fromEntries(scorers.map(({ name, mean }) => [name, mean])),
+        flips: flips.length,
+      }),
+    });
+  },
+});
+```
+
+`onRun` is called as each run finishes, and `onEval` once at the end with everything. If either fails, the CLI says so and carries on: the results and the gate do not depend on it. The same shape fits Langfuse or any other store.

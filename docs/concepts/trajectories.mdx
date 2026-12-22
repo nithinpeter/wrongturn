@@ -1,0 +1,67 @@
+---
+title: Trajectories
+description: Record the path the agent took, because the same question can take a different one each time.
+---
+
+An agent can reach the right answer after ten times the work. It can say it did something it did not do. It can be wrong for a reason only the path shows. If you score just the reply, you miss all three.
+
+`runAgent` takes everything `generateText` takes and returns the path:
+
+```ts
+interface AgentTrace {
+  toolCalls: ToolCall[];         // in order: step, name, input, and output or error
+  text: string;                  // the final reply
+  steps: number;                 // model round-trips
+  finishReason: string | null;
+  timedOut: boolean;             // cut off by a timeout; what ran before is kept
+  usage?: TokenUsage;            // summed over every step
+  modelId?: string;
+}
+```
+
+A call the schema rejected is recorded with its issues, such as `reason: Invalid option`. A call that threw is recorded with its message.
+
+Outputs are copied as the model saw them. A stand-in that later changes the same object does not rewrite the trace.
+
+## Set a timeout
+
+Pass the SDK's own `timeout`. A run that is cut off then returns its trace, including a call that was still running, where `generateText` alone would throw. If a tool ignores its abort signal, only a total timeout can end the run: a number, or `totalMs`.
+
+## Return more than the trace
+
+A driver's output usually extends the trace with what its scorers need:
+
+```ts
+export interface Output extends AgentTrace {
+  refunds: Refund[]; // what the shop holds afterwards
+}
+```
+
+For a conversation, run each turn and return them all. Then say how to add them up:
+
+```ts
+defineEval({
+  // ...
+  trace: (output) => traceOf(...output.turns),
+});
+```
+
+Copy that state when you return it, as in `refunds: [...shop.refunds]`. A call abandoned at a timeout may still finish and change it.
+
+## Read the console line
+
+```text
+  · refund inside the window     3.2s  4 steps in   2.4k out  0.1k  listOrders→readArticle→issueRefund
+```
+
+The tools in order are the quickest way to see that something is off: a tool called twice, a document nobody needed, a lookup that never happened.
+
+**Compare steps and tokens between runs, not seconds.** Provider latency can vary by half between identical runs. Steps and tokens move when your harness does.
+
+## Budgets
+
+A budget turns "this got slow and expensive" into a failing check. In a small fixture reading everything is cheap, so the budget catches the habit long before the bill does:
+
+```ts
+expected: { maxCalls: { listOrders: 1, readArticle: 0 }, maxSteps: 3 }
+```

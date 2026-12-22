@@ -1,0 +1,35 @@
+---
+title: Repetition
+description: One run cannot tell a verdict from a coin toss, so repeat borderline cases and count the flips.
+---
+
+```bash
+wrongturn run triage --runs 5
+```
+
+```text
+triage: 8 cases, 40 runs, model production
+  Verdicts                  92.5%  check, 40 scored
+  flipped between runs:
+    demo in an hour / Verdicts: passed 2 of 5
+```
+
+A case that passes 2 times out of 5 is not "mostly failing". The harness is tossing a coin on it, and a single run would have told you either story.
+
+**A change that turns sometimes into always is a gain**, even where the average already looked fine. The reverse is a regression a single run will usually hide.
+
+## Repeats are sequential
+
+Repeats of one case run one after another, and different cases run side by side. This is not configurable. Providers can answer identical requests that are in flight together with identical replies, so five parallel repeats may measure one.
+
+## When to repeat
+
+| Kind of case | Runs |
+|---|---|
+| A yes or no on borderline input | 5, set with `runs` in `defineEval` |
+| An agent loop, while you iterate | 1, then 3 before you ship |
+| Clear-cut input | 1 |
+
+## Say what the eval cannot see
+
+Sometimes the old harness and the new one both score 100% and you still believe the new one is better. Then the cases do not separate them. Find inputs that do, usually in production, or write down that you could not. Do not present the 100% as evidence.

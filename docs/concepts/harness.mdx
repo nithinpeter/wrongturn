@@ -1,0 +1,40 @@
+---
+title: The harness
+description: The unit under test is everything that decides how the agent behaves, not the prompt on its own.
+---
+
+A prompt is rarely the only thing that breaks. In a multi-step agent the prompt is assembled each turn from state, the model loops through tools, and code tidies up what comes back. We call all of it the harness:
+
+| Part | How it changes behaviour |
+|---|---|
+| Prompt composition | What state reaches the model, and how it reads |
+| Tool schemas and descriptions | What the model can ask for, and what gets rejected |
+| Model and settings | Which model, fallbacks, reasoning effort |
+| Limits | When the loop stops: steps, tokens, time |
+| Output handling | What is stripped, normalised or refused |
+
+## One function builds it
+
+Production and the eval call the same function:
+
+```ts
+// production
+const harness = buildHarness({ model, shop: new DatabaseShop(db), customer, today });
+return streamText({ ...harness, messages });
+
+// the eval
+const harness = buildHarness({ model, shop: new MemoryShop(ORDERS, ARTICLES), customer, today: TODAY });
+return runAgent({ ...harness, messages });
+```
+
+**Never copy the prompt or the schemas into the eval.** A copy goes stale without anyone noticing. The eval keeps passing, but on tools production no longer has.
+
+## Stand in for as little as possible
+
+Replace only what reaches a database, a network or a clock. In the support example that is one interface, `Shop`, and the date. The real prompt, schemas and step limit all run.
+
+If a tool does something a user would care about, have the stand-in keep the state it leaves behind. Then a scorer can check what happened, not what the agent says happened.
+
+## When there is no such function yet
+
+Extract it before you write an eval. The code that builds the prompt and tools is often spread through a request handler, and pulling it out is most of the work of a first eval. It is worth doing on its own: the whole of what decides the agent's behaviour ends up in one place you can read.

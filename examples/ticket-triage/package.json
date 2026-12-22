@@ -1,0 +1,18 @@
+{
+  "name": "example-ticket-triage",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eval": "wrongturn run",
+    "eval:demo": "wrongturn run --model demo/wobbly",
+    "replay": "wrongturn replay triage/triage",
+    "report": "wrongturn report",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@openrouter/ai-sdk-provider": "^3.1.0",
+    "wrongturn": "workspace:*",
+    "ai": "^7.1.17",
+    "zod": "^4.6.7"
+  }
+}

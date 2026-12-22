@@ -1,0 +1,68 @@
+---
+title: Replay
+description: Cases tell you whether a failure is handled. A replay tells you how often it happens.
+---
+
+A replay runs one decision your harness makes over many past inputs, then asks a person about the ones that matter.
+
+```ts
+import { defineReplay } from 'wrongturn/replay';
+
+export default defineReplay({
+  name: 'triage',
+  labels: ['urgent', 'not urgent'],
+  items: async (): Promise<PastTicket[]> => JSON.parse(await readFile(file, 'utf8')),
+  id: (ticket) => ticket.id,
+  show: ({ subject, body }) => ({ subject, body }),
+  task: (ticket, { modelId }) => triage(modelFor(modelId), ticket),
+  decide: ({ urgent, urgency }) => ({ label: urgent ? 'urgent' : 'not urgent', score: urgency }),
+  before: ({ wasUrgent }) => (wasUrgent ? 'urgent' : 'not urgent'),
+  threshold: { positive: 'urgent', current: 0.6 },
+});
+```
+
+## 1. Run it
+
+```bash
+wrongturn replay triage/triage
+```
+
+This writes two files to `.evals/`, which belongs in your `.gitignore`: they hold your inputs. `results.json` has everything. `to-label.csv` has every item where the new decision differs from `before`, and a sample where they agree, because both can be wrong.
+
+## 2. Label it
+
+Fill in the `human` column. The sheet leaves out both verdicts, so the labels are blind. Do not add them back through `show`. Save it as CSV: commas, semicolons and tabs all work. A replay never overwrites a sheet that exists.
+
+`before` is what production decided at the time. It is one of the things being compared, not the truth.
+
+## 3. Read the report
+
+```bash
+wrongturn report .evals/triage/<run>/to-label.csv
+```
+
+```text
+18 labelled rows
+  now      agrees with the person on 14 of 18 (77.8%)
+  before   agrees with the person on 9 of 18 (50%)
+
+  threshold  false positives  missed
+  0.55                     3       1
+  0.60                     3       1  ← current
+  0.65                     2       3
+```
+
+When `decide` returns a score, the sweep shows what each threshold would cost. The threshold in your code should be one you can point to in this table.
+
+The labelled rows are mostly disagreements, so these shares compare two versions. They are not production error rates.
+
+## Look for causes, not only verdicts
+
+Reading fifty real inputs often shows a problem no prompt can fix: a client that truncates messages, or a form that sends an empty field. If most bad outcomes share one upstream cause, fix that first.
+
+## Handling real data
+
+- Pull it read-only, and keep it outside the repo. The triage example reads the path from `TICKETS_FILE`.
+- Remove personal data before you run anything: once with patterns (emails, phone numbers, links), once with a model (names, addresses), then read a random sample yourself. Neither pass is a guarantee.
+- A replay sends its inputs to your model provider. Check that you are allowed to.
+- Keep two sets. The one you read while changing the prompt will flatter the change. Decide on the other.

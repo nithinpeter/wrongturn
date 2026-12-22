@@ -1,0 +1,141 @@
+import type { StandardSchemaV1 } from '@standard-schema/spec';
+
+/** One tool call the agent made, in the order it made them. */
+export interface ToolCall {
+  id: string;
+  /** 1-based: the model round-trip that asked for it. */
+  step: number;
+  name: string;
+  /** What the model sent. */
+  input: unknown;
+  /** What the tool returned, as it was then. Unset when it threw, was rejected, or never finished. */
+  output?: unknown;
+  /** Why the call failed: a schema rejection, a throw, or a timeout while it ran. */
+  error?: string;
+}
+
+export interface TokenUsage {
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+}
+
+/** Everything one agent loop did. A driver's output usually extends it. */
+export interface AgentTrace {
+  toolCalls: ToolCall[];
+  /** The reply of the final step. */
+  text: string;
+  steps: number;
+  finishReason: string | null;
+  /** The loop was cut off by a timeout. What ran before is still here. */
+  timedOut: boolean;
+  usage?: TokenUsage;
+  modelId?: string;
+}
+
+export interface EvalCase<Input, Expected = undefined> {
+  /** A readable sentence, unique in its eval. `--case` filters on it. */
+  id: string;
+  category?: string;
+  input: Input;
+  expected: Expected;
+}
+
+export interface TaskContext {
+  /** The id given to `--model`. Unset means: use what production uses. */
+  modelId: string | undefined;
+  /** 0-based repeat of this case. */
+  run: number;
+}
+
+/** A score from 0 to 1. The reason is required: a score without one only says there is more to read. */
+export interface ScoreValue {
+  score: number;
+  reason: string;
+}
+
+/** An LLM judge. `ask` sends the schema with the prompt and throws when the reply does not fit it. */
+export interface Judge {
+  modelId: string;
+  ask<T>(prompt: string, schema: StandardSchemaV1<unknown, T>): Promise<T>;
+  passFail(prompt: string): Promise<ScoreValue>;
+}
+
+export interface ScorerArgs<Input = unknown, Output = unknown, Expected = unknown> {
+  input: Input;
+  output: Output;
+  expected: Expected;
+  caseId: string;
+}
+
+type Scored = ScoreValue | null;
+
+/** Deterministic. Gated on. */
+export interface CheckScorer<Input, Output, Expected> {
+  kind: 'check';
+  name: string;
+  score: (args: ScorerArgs<Input, Output, Expected>) => Scored | Promise<Scored>;
+}
+
+/** Asks a model. Never gated on. */
+export interface JudgeScorer<Input, Output, Expected> {
+  kind: 'judge';
+  name: string;
+  score: (args: ScorerArgs<Input, Output, Expected> & { judge: Judge }) => Scored | Promise<Scored>;
+}
+
+export type Scorer<Input, Output, Expected> =
+  | CheckScorer<Input, Output, Expected>
+  | JudgeScorer<Input, Output, Expected>;
+
+export type ScorerKind = 'check' | 'judge';
+
+export interface ScoreResult extends ScoreValue {
+  name: string;
+  kind: ScorerKind;
+}
+
+/** What one run did and cost, whatever shape the driver's output has. */
+export interface RunTrace {
+  steps: number;
+  tools: string[];
+  usage?: TokenUsage;
+  modelId?: string;
+}
+
+export interface CaseRun {
+  run: number;
+  durationMs: number;
+  output?: unknown;
+  /** The task or `trace` threw. A run with an error has no scores and fails the gate. */
+  error?: string;
+  trace?: RunTrace;
+  scores: ScoreResult[];
+}
+
+export interface CaseResult {
+  id: string;
+  category?: string;
+  input: unknown;
+  expected: unknown;
+  runs: CaseRun[];
+}
+
+export interface EvalResult {
+  name: string;
+  startedAt: string;
+  /** The `--model` override, or `production`. */
+  model: string;
+  judgeModel?: string;
+  cases: CaseResult[];
+  /** Judge scorers left out because no judge is configured. */
+  skippedJudges: string[];
+  warnings: string[];
+  /** Reporters that threw. The results stand without them. */
+  reporterErrors: string[];
+}
+
+export interface Reporter {
+  onRun?(evalName: string, result: CaseResult, run: CaseRun): void | Promise<void>;
+  onEval?(result: EvalResult): void | Promise<void>;
+}

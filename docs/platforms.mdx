@@ -1,0 +1,36 @@
+---
+title: Why not a prompt platform?
+description: Use Langfuse, Braintrust or LangSmith to store and look at runs. Keep the harness, cases and scorers in your repo.
+---
+
+This is not a replacement for those tools. They are good at storing traces, comparing experiments in a browser and watching production, and this library does none of that. The question is which side owns what.
+
+| In your repo | In the platform |
+|---|---|
+| The harness: prompt, tools, model, limits | Production traces |
+| Cases and fixtures | The history of runs |
+| Scorers and judge prompts | Browsing and comparing in a UI |
+
+## Multi-step prompts
+
+A prompt registry versions a template. An agent's prompt is assembled each turn from state, and then the model loops through tools. What breaks is often the assembly or a tool schema, and those are code.
+
+## Prompt versioning
+
+A prompt is tied to the code around it: the tools it names, the fields it asks for, the parser that reads the reply. If the prompt can go live on its own, it can go live against code that does not match, and be rolled back without it. Git already versions them together, and one pull request holds the change, its cases and the before and after numbers.
+
+## Agent deviation
+
+Two runs of one input can take different paths, so the useful checks are about your domain. Was this order refundable? How many documents did that question deserve? Which fields may this edit touch? Platforms let you write custom scorers for this, but the code needs your types, your fixture and your state, so it belongs next to them.
+
+## Datasets
+
+Rows edited in a browser drift away from the code they test. They also cannot hold a function, and many expectations are one.
+
+## When a platform should own the prompts
+
+- People who do not ship code need to edit them.
+- They are single calls with free-text output that nothing parses.
+- Changing the wording without a deploy matters more than reviewing it.
+
+Many products have both kinds. Nothing stops you from splitting them.

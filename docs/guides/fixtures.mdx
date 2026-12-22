@@ -1,0 +1,53 @@
+---
+title: Fixtures
+description: Build one small fictional world and let every case read from it.
+---
+
+If each case brings its own hand-made data, the pieces drift apart. An order is $64 in one case and $46 in another, and nobody notices until a failure makes no sense.
+
+Make one world instead. The support example has one shop, two customers, six orders, four articles and one fixed day:
+
+```ts
+export const TODAY = '2026-03-20';
+
+export const ORDERS: readonly Order[] = [
+  { id: 'FK-2041', customerId: maya, item: 'Enamel kettle', total: 64, status: 'delivered', deliveredOn: '2026-03-06', /* ... */ },
+  { id: 'FK-1987', customerId: maya, item: 'Linen tablecloth', total: 48.5, status: 'delivered', deliveredOn: '2026-02-03', /* ... */ },
+  // ...
+];
+```
+
+Choose the data for the boundaries it creates. The kettle was delivered 14 days ago and can be returned. The tablecloth was delivered 45 days ago: too late for a change of mind, in time for damage.
+
+## Write the facts by hand, and test them
+
+```ts
+export const FACTS = {
+  mayaOrders: 5,
+  returnDays: 30,
+  daysSinceDelivery: { kettle: 14, tablecloth: 45, colander: 10 },
+};
+```
+
+Cases take their numbers from `FACTS`. An ordinary unit test checks `FACTS` against the data:
+
+```ts
+it('puts each order on the side of the window its cases rely on', () => {
+  expect(daysSinceDelivery('FK-1987')).toBe(FACTS.daysSinceDelivery.tablecloth);
+  expect(FACTS.daysSinceDelivery.tablecloth).toBeGreaterThan(FACTS.returnDays);
+});
+```
+
+Do not calculate the facts from the data. The point is that a person stated what is true, and a test agrees.
+
+## Hold every view of the same data
+
+If your system holds the same thing in several forms, such as documents, a database and a summary, build all of them from one record. A count in the database then agrees with the documents, and a disagreement in a run is the agent's.
+
+## Avoid your prompt's own examples
+
+If the prompt explains itself with examples about coffee, coffee cases will be easier than anything in production. Set at least one fixture in another subject.
+
+## Stop the clock
+
+Pass the date into the harness. `new Date()` inside a prompt makes a case that passes today and fails next month.

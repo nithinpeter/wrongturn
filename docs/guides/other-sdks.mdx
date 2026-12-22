@@ -1,0 +1,52 @@
+---
+title: Other SDKs and languages
+description: The runner needs an object in the shape of a trace. Where it came from does not matter.
+---
+
+Only `wrongturn/ai-sdk` knows about the Vercel AI SDK, and only it needs `ai` and `zod` installed. The runner and the scorers read `AgentTrace`, which is a plain object, so any loop you can observe will do.
+
+Here is one around a hand-written loop, where `callModel` is your provider's client:
+
+```ts
+import type { AgentTrace } from 'wrongturn';
+
+export async function runLoop(harness: Harness, message: string): Promise<AgentTrace> {
+  const trace: AgentTrace = { toolCalls: [], text: '', steps: 0, finishReason: null, timedOut: false };
+  const messages = [...harness.messages, { role: 'user', content: message }];
+
+  while (trace.steps < harness.maxSteps) {
+    const reply = await callModel({ ...harness, messages });
+    trace.steps += 1;
+    trace.finishReason = reply.toolCalls.length > 0 ? 'tool-calls' : 'stop';
+
+    if (reply.toolCalls.length === 0) {
+      trace.text = reply.text;
+      break;
+    }
+
+    for (const { id, name, input } of reply.toolCalls) {
+      const call = { id, name, input, step: trace.steps };
+      try {
+        trace.toolCalls.push({ ...call, output: await harness.tools[name].run(input) });
+      } catch (error) {
+        trace.toolCalls.push({ ...call, error: String(error) });
+      }
+    }
+    messages.push(...reply.asMessages(trace.toolCalls));
+  }
+
+  return trace;
+}
+```
+
+`finished` expects `finishReason` to be `stop` for a completed reply and `tool-calls` when the loop ran out of steps. Map your provider's words to those.
+
+If your production code already owns its loop, record from inside it through a callback. A second loop written for the eval is a copy of your harness.
+
+## An agent in another language
+
+Call it over HTTP from the task and return the trace it reports. The stand-ins then live in that service, usually behind a test-only setting that swaps its database for the fixture.
+
+## A task that is not an agent
+
+The output can be anything. The triage example returns a list of verdicts and has no trace. You keep repeats, flips, gates and comparison, and lose only the step and token columns.

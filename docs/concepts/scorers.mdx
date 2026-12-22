@@ -1,0 +1,62 @@
+---
+title: Scorers
+description: A score is a number from 0 to 1 with a reason. Deterministic checks are the ones to gate on.
+---
+
+```ts
+import { check, fail, pass } from 'wrongturn';
+
+export const refundLedger = check<Input, Output, Expected>('RefundLedger', ({ output, expected }) => {
+  const refunded = describe(output.refunds);
+  const wanted = describe(expected.refunds);
+  return refunded === wanted
+    ? pass(`Refunded ${refunded}.`)
+    : fail(`Refunded ${refunded}, expected ${wanted}.`);
+});
+```
+
+- `pass(reason)` scores 1, `fail(reason)` scores 0, and `fraction(passed, total, reason)` scores the share.
+- Return `null` to skip a case the scorer does not apply to. It then counts neither way.
+- A scorer that throws scores 0. So does one whose score is not a number from 0 to 1, such as a share of nothing.
+- Two scorers in one eval cannot share a name.
+
+## The reason is required
+
+Write it for the person reading the console: what happened, then what should have. `Refunded FK-1987, expected nothing` can be acted on. `Assertion failed` cannot.
+
+## Built in
+
+Each of these reads the one field of the case's expectation it is named after and skips cases without it, so an eval can list `...traceScorers` and be done.
+
+| Scorer and field | Fails when |
+|---|---|
+| `calls` | A call is missing, repeated, carries extra keys, or fails its `check` |
+| `neverCalls` | The tool was called, even if it refused or never finished |
+| `maxCalls` | A tool was called more than its budget |
+| `maxSteps` | The loop took more round-trips |
+| `says`, `neverSays` | A phrase or pattern is missing, or present |
+
+Two more read no field and run on every case:
+
+| Scorer | Fails when |
+|---|---|
+| `cleanCalls` | A call was rejected by its schema, or threw |
+| `finished` | The loop ended at the step cap, a limit or a timeout, or with an empty reply |
+
+A string in `says` or `neverSays` matches anywhere, so `'30'` also matches `$130`. Use a pattern such as `/\b30\b/` when that matters. `finished` treats a loop that stops on a tool call as cut off. If your agent is meant to end that way, list the scorers you want instead of `traceScorers`.
+
+`groundedNumbers()` is separate, because you tell it what else the agent may state:
+
+```ts
+groundedNumbers(({ input }) => [input.message, TODAY])
+```
+
+It fails a reply with a figure that appears in no tool result. That is usually arithmetic the model did in its head, or an invention. It is loose on purpose: a figure found anywhere passes, so it does not catch a number copied from the wrong place.
+
+## Score the state, not the claim
+
+If the agent can change something, check what changed. "Your refund is on its way" is only text.
+
+## One scorer, one question
+
+When a scorer checks three things, a drop from 100% to 80% does not tell you which one broke. Split it.

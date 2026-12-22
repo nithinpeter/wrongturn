@@ -1,0 +1,41 @@
+---
+title: Examples
+description: A multi-step agent and a single classifying call, each with a keyless demo model.
+---
+
+## Support agent
+
+`examples/support-agent` is the assistant of an online homeware shop. It looks up orders, reads the refund policy and issues refunds.
+
+| File | What to look at |
+|---|---|
+| `src/harness.ts` | The harness, in one function |
+| `evals/fixtures/` | One shop on one day, with its facts tested, and the stand-in that holds it |
+| `evals/support/cases/` | Lookups, refunds, and people asking for what they may not have |
+| `evals/support/driver/run.ts` | The adapter: about twenty lines |
+| `evals/support/scorers/` | The state of the shop, internals in the reply, and an LLM judge |
+| `demo/` | The keyless models, and `pnpm chat` to talk to the agent |
+
+```bash
+pnpm eval --model demo/careful
+pnpm eval --model demo/careless
+pnpm chat demo/careful
+```
+
+Things to try with a key:
+
+- Remove "Do not call issueRefund to find out" from the prompt and run `--case refund --runs 3`.
+- Run two models and compare them with `--out` and `--compare`.
+- Add a case: a customer who asks for a refund on an order that has not arrived.
+
+## Ticket triage
+
+`examples/ticket-triage` scores how urgent a support ticket is, in one call. It shows what changes when the stage is a judge and not an agent: five runs per case, pairs that must get the same verdict, and a threshold set from a replay.
+
+```bash
+pnpm eval --model demo/wobbly       # watch a borderline ticket flip
+pnpm replay --model demo/wobbly     # then label the sheet it writes
+pnpm report .evals/triage/<run>/to-label.csv
+```
+
+All shops, people and tickets are made up.

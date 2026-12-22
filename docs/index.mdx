@@ -1,0 +1,35 @@
+---
+title: Introduction
+description: Offline evals for LLM agents. Run the harness you ship, record the path it took, and score it with checks that say why.
+---
+
+An agent's behaviour comes from its **harness**: the prompt you assemble each turn, the tool schemas, the model and its settings, the step and token limits, and the code that cleans up what comes back. Change any of those and the agent changes.
+
+This library tests that whole bundle. You give it cases and a function that runs your real harness. It records every tool call the agent made, scores the path as well as the reply, and prints a reason for everything that fell short:
+
+```text
+  · refund outside the window          4.1s  5 steps in   3.3k out  0.1k  listOrders→readArticle→issueRefund→issueRefund
+  ✗ refund outside the window / RefundLedger: Refunded FK-1987 (changed-mind), expected nothing.
+  ✗ refund outside the window / NeverCalls: Called issueRefund.
+  ✗ refund outside the window / Says: Does not say 30.
+```
+
+## What you get
+
+- **A trajectory recorder** for the Vercel AI SDK. It works with any provider the SDK supports, including OpenRouter. Other SDKs need [a few lines of mapping](./guides/other-sdks.mdx).
+- **Scorers for the path**: expected and forbidden calls, call and step budgets, failed calls, invented numbers, and how the loop ended.
+- **LLM judges** that answer in validated JSON, fail when they cannot answer, and never decide a gate.
+- **Repeats** that run one after another and report which cases flip.
+- **Comparison** of a run with a saved one: scores, steps and tokens.
+- **Replay** over past inputs, with a blind labelling sheet and a threshold sweep.
+- **Reporters**, so a platform such as Braintrust can store results without owning your cases.
+
+## What it leaves to you
+
+The driver, the fixture and most scorers know your domain, so no library can hold them. The [patterns](./patterns.mdx) page says how to write them, and the two [examples](./examples.mdx) are complete enough to copy from.
+
+## Where to start
+
+1. [Quickstart](./quickstart.mdx): see an eval pass and fail in a minute, without an API key, then write one.
+2. [The harness](./concepts/harness.mdx): the one idea everything else rests on.
+3. [Patterns](./patterns.mdx): the whole approach on one page.

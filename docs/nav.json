@@ -1,0 +1,13 @@
+[
+  { "group": "Start", "pages": ["index", "quickstart", "examples"] },
+  {
+    "group": "Concepts",
+    "pages": ["concepts/harness", "concepts/cases", "concepts/trajectories", "concepts/scorers", "concepts/judges", "concepts/repetition"]
+  },
+  {
+    "group": "Guides",
+    "pages": ["guides/fixtures", "guides/pipelines", "guides/replay", "guides/ci", "guides/reporters", "guides/other-sdks"]
+  },
+  { "group": "Approach", "pages": ["patterns", "platforms", "design"] },
+  { "group": "Reference", "pages": ["reference/cli", "reference/api"] }
+]

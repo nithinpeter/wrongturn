@@ -1,0 +1,43 @@
+---
+title: Comparing runs and CI
+description: Save a run before you change the harness, compare afterwards, and gate on checks only.
+---
+
+## While you work
+
+```bash
+wrongturn run support --runs 3 --out .evals/before.json
+# change the harness
+wrongturn run support --runs 3 --compare .evals/before.json
+```
+
+```text
+support, compared with the saved run (cases both have):
+  RefundLedger              87.9% → 100%
+  steps                       4.2 → 2.8
+  input tokens               2.6k → 1.5k
+  ↑ refund outside the window / RefundLedger: 33.3% → 100%
+```
+
+Only cases in both runs are compared, so adding a case does not move the numbers. Runs that failed have no scores, so they are counted and listed on their own lines. Paste the output in the pull request: it is the evidence for the change.
+
+The saved file also holds every input, reply and tool call. Open it to see why a case failed.
+
+## In CI
+
+```yaml
+on:
+  pull_request:
+    paths: ['src/agent/**', 'evals/**']
+
+# ...
+- run: pnpm exec wrongturn run --runs 3 --gate 0.9 --no-judge
+  env:
+    OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+```
+
+`--gate 0.9` exits 1 when any check's mean is below 90%, or when a task threw. It never looks at judges. `--gate` alone asks for 100%, which suits scripted models and clear-cut cases. A gate also fails for any eval in which no check scored anything, such as one with only judges.
+
+**Run evals when the harness changes, not on every deploy.** A provider having a bad minute should not block an unrelated fix. Never run them in the request path.
+
+GitHub does not give secrets to pull requests from forks, so those runs have no key and fail the gate.

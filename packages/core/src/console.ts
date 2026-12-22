@@ -1,0 +1,165 @@
+import type { Comparison } from './compare.js';
+import type { LabelReport } from './replay.js';
+import { percent, summarise } from './summary.js';
+import type { CaseResult, CaseRun, EvalResult, Reporter } from './types.js';
+
+type Write = (line: string) => void;
+
+/** A reason as one line, whatever an error message put in it. */
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function kTokens(tokens: number): string {
+  return `${(tokens / 1000).toFixed(1)}k`;
+}
+
+function runLabel(result: CaseResult, { run }: CaseRun): string {
+  return run === 0 ? result.id : `${result.id} (run ${run + 1})`;
+}
+
+function traceLine(label: string, { durationMs, trace }: CaseRun): string {
+  const parts = [label.padEnd(44), `${(durationMs / 1000).toFixed(1)}s`.padStart(6)];
+
+  if (trace) {
+    parts.push(`${trace.steps} step${trace.steps === 1 ? ' ' : 's'}`.padStart(8));
+    if (trace.usage) {
+      parts.push(
+        `in ${kTokens(trace.usage.inputTokens).padStart(6)}`,
+        `out ${kTokens(trace.usage.outputTokens).padStart(5)}`
+      );
+    }
+    parts.push(` ${trace.tools.join('→') || 'no tools'}`);
+  }
+
+  return parts.join(' ');
+}
+
+/** One line per run as it finishes, `✗` lines for whatever fell short, then the summary. */
+export function consoleReporter(write: Write = console.log): Reporter {
+  return {
+    onRun(_evalName, result, run) {
+      const label = runLabel(result, run);
+      write(`  · ${traceLine(label, run)}`);
+      if (run.error !== undefined) write(`  ✗ ${label}: failed: ${oneLine(run.error)}`);
+
+      for (const { name, score, reason } of run.scores) {
+        if (score < 1) write(`  ✗ ${label} / ${name}: ${oneLine(reason)}`);
+      }
+    },
+
+    onEval(result) {
+      for (const line of summaryLines(result)) write(line);
+    },
+  };
+}
+
+function summaryLines(result: EvalResult): string[] {
+  const summary = summarise(result.cases);
+  const { seconds, steps, inputTokens, outputTokens } = summary.mean;
+  const runCount = result.cases.reduce((sum, { runs }) => sum + runs.length, 0);
+  const judge = result.judgeModel ? `, judge ${result.judgeModel}` : '';
+
+  const cost = [`${seconds.toFixed(1)}s`];
+  if (steps !== undefined) cost.push(`${steps.toFixed(1)} steps`);
+  if (inputTokens !== undefined) cost.push(`in ${kTokens(inputTokens)}`);
+  if (outputTokens !== undefined) cost.push(`out ${kTokens(outputTokens)}`);
+
+  const lines = [
+    '',
+    `${result.name}: ${result.cases.length} cases, ${runCount} runs, model ${result.model}${judge}`,
+  ];
+
+  if (summary.errors.length > 0) {
+    lines.push(`  ✗ ${summary.errors.length} of ${runCount} runs failed and are not in these scores`);
+  }
+  for (const { name, kind, mean, scored } of summary.scorers) {
+    lines.push(`  ${name.padEnd(24)} ${percent(mean).padStart(6)}  ${kind}, ${scored} scored`);
+  }
+  lines.push(`  mean per run: ${cost.join(', ')}`);
+
+  if (summary.flips.length > 0) lines.push('  flipped between runs:');
+  for (const { caseId, scorer, passed, runs } of summary.flips) {
+    lines.push(`    ${caseId} / ${scorer}: passed ${passed} of ${runs}`);
+  }
+
+  if (result.skippedJudges.length > 0) {
+    lines.push(`  not judged (no judge configured): ${result.skippedJudges.join(', ')}`);
+  }
+  for (const warning of result.warnings) lines.push(`  ! ${warning}`);
+
+  return [...lines, ''];
+}
+
+export function comparisonLines(name: string, comparison: Comparison): string[] {
+  const { before, after, changes, newlyFailing, recovered, unscored, added, removed } = comparison;
+  const earlier = new Map(before.scorers.map((scorer) => [scorer.name, scorer.mean]));
+  const later = new Set(after.scorers.map((scorer) => scorer.name));
+  const lines = [`${name}, compared with the saved run (cases both have):`];
+
+  if (before.errors.length > 0 || after.errors.length > 0) {
+    const failedBefore = String(before.errors.length).padStart(6);
+    lines.push(`  ${'failed runs'.padEnd(24)} ${failedBefore} → ${after.errors.length}`);
+  }
+
+  for (const { name: scorer, mean } of after.scorers) {
+    const was = earlier.get(scorer);
+    const from = was === undefined ? 'new' : percent(was);
+    lines.push(`  ${scorer.padEnd(24)} ${from.padStart(6)} → ${percent(mean)}`);
+  }
+
+  for (const { name: scorer, mean } of before.scorers) {
+    if (later.has(scorer)) continue;
+    lines.push(`  ${scorer.padEnd(24)} ${percent(mean).padStart(6)} → not scored`);
+  }
+
+  const costs: [string, number | undefined, number | undefined, (value: number) => string][] = [
+    ['steps', before.mean.steps, after.mean.steps, (value) => value.toFixed(1)],
+    ['input tokens', before.mean.inputTokens, after.mean.inputTokens, kTokens],
+    ['output tokens', before.mean.outputTokens, after.mean.outputTokens, kTokens],
+  ];
+  for (const [label, was, is, format] of costs) {
+    if (was === undefined || is === undefined) continue;
+    lines.push(`  ${label.padEnd(24)} ${format(was).padStart(6)} → ${format(is)}`);
+  }
+
+  for (const change of changes) {
+    const mark = change.after < change.before ? '↓' : '↑';
+    lines.push(
+      `  ${mark} ${change.caseId} / ${change.scorer}: ${percent(change.before)} → ${percent(change.after)}`
+    );
+  }
+  if (newlyFailing.length > 0) lines.push(`  ✗ now failing to run: ${newlyFailing.join(', ')}`);
+  if (recovered.length > 0) lines.push(`  runs again: ${recovered.join(', ')}`);
+  if (unscored.length > 0) {
+    const pairs = unscored.map(({ caseId, scorer }) => `${caseId} / ${scorer}`);
+    lines.push(`  no longer scored: ${pairs.join(', ')}`);
+  }
+  if (added.length > 0) lines.push(`  new cases: ${added.join(', ')}`);
+  if (removed.length > 0) lines.push(`  cases not run: ${removed.join(', ')}`);
+
+  return [...lines, ''];
+}
+
+export function reportLines(report: LabelReport, current: number | undefined): string[] {
+  const line = (name: string, { agreed, of }: LabelReport['now']) =>
+    `  ${name.padEnd(8)} agrees with the person on ${agreed} of ${of} (${percent(agreed / of)})`;
+  const lines = [`${report.labelled} labelled rows`, line('now', report.now)];
+  if (report.before) lines.push(line('before', report.before));
+
+  if (report.sweep) {
+    lines.push('', '  threshold  false positives  missed');
+    for (const { threshold, falsePositives, missed } of report.sweep) {
+      const mark = threshold === current ? '  ← current' : '';
+      lines.push(
+        `  ${threshold.toFixed(2).padEnd(9)}  ${String(falsePositives).padStart(15)}  ${String(missed).padStart(6)}${mark}`
+      );
+    }
+  }
+
+  return [
+    ...lines,
+    '',
+    '  These rows are mostly disagreements, so the shares compare the two; they are not production rates.',
+  ];
+}
