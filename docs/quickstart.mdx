@@ -8,6 +8,8 @@ description: Watch an eval pass and fail without an API key, then write your fir
 You need Node 22.18 or later and pnpm.
 
 ```bash
+git clone https://github.com/nithinpeter/wrongturn
+cd wrongturn
 pnpm install
 pnpm build
 cd examples/support-agent
@@ -28,7 +30,12 @@ Every run makes real model calls and costs real money. `--case <text>` narrows a
 
 This agent answers questions about a to-do list. It takes three files.
 
-> The package is not on npm. Clone the repo and add these files to a workspace package inside it, next to the examples.
+In your own project, which needs `"type": "module"` in its `package.json`:
+
+```bash
+npm install ai zod @openrouter/ai-sdk-provider
+npm install --save-dev wrongturn
+```
 
 ### 1. The harness
 
@@ -150,7 +157,7 @@ export default defineEval({
 ### 3. Run it
 
 ```bash
-pnpm exec wrongturn run todo --runs 3
+npx wrongturn run todo --runs 3
 ```
 
 ## Check that it can fail

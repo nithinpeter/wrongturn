@@ -1,7 +1,6 @@
 {
   "name": "wrongturn",
   "version": "0.1.0",
-  "private": true,
   "license": "MIT",
   "description": "Offline evals for LLM agents: run the production harness, record the trajectory, score it with checks that say why.",
   "repository": {
@@ -9,6 +8,10 @@
     "url": "git+https://github.com/nithinpeter/wrongturn.git",
     "directory": "packages/core"
   },
+  "homepage": "https://peternith.in/projects/wrongturn/",
+  "bugs": "https://github.com/nithinpeter/wrongturn/issues",
+  "author": "Nithin Peter",
+  "keywords": ["llm", "evals", "agents", "ai-sdk", "testing"],
   "type": "module",
   "engines": { "node": ">=22.18" },
   "bin": { "wrongturn": "./bin/wrongturn.js" },
@@ -21,6 +24,7 @@
     "./braintrust": { "types": "./dist/braintrust.d.ts", "default": "./dist/braintrust.js" }
   },
   "scripts": {
+    "prepack": "pnpm build",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "pnpm build && vitest run"

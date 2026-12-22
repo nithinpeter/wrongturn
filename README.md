@@ -21,7 +21,11 @@ pnpm eval --model demo/careless
 
 The `demo/` models are scripts that show the output. To run a real model, copy `.env.example` to `.env`, add an OpenRouter key, and run `pnpm eval`.
 
-It is not on npm. To use it, clone this repo and add a workspace package next to the examples.
+## Install
+
+```bash
+npm install --save-dev wrongturn
+```
 
 ## What is here
 

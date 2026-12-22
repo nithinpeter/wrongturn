@@ -2,6 +2,12 @@
 
 Offline evals for LLM agents: run the production harness, record the trajectory, score it with checks that say why.
 
+```bash
+npm install --save-dev wrongturn
+```
+
+Needs Node 22.18+. The `wrongturn/ai-sdk` entry point also needs `ai` 7 and `zod` 4.
+
 ```ts
 import { defineEval } from 'wrongturn';
 import { runAgent } from 'wrongturn/ai-sdk';
@@ -17,7 +23,7 @@ export default defineEval({
 ```
 
 ```bash
-pnpm exec wrongturn run support --runs 3
+npx wrongturn run support --runs 3
 ```
 
-The guide is in [`docs/`](../../docs/index.mdx).
+[Docs](https://peternith.in/projects/wrongturn/docs/) · [Examples](https://github.com/nithinpeter/wrongturn/tree/main/examples)
