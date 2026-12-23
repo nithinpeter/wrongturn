@@ -1,6 +1,6 @@
 {
   "name": "wrongturn",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "description": "Offline evals for LLM agents: run the production harness, record the trajectory, score it with checks that say why.",
   "repository": {
