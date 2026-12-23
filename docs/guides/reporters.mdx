@@ -5,22 +5,7 @@ description: Send results to a platform without making it the owner of your case
 
 The console reporter is always on. Others are added in `wrongturn.config.ts`, and `--local` leaves them out.
 
-## Braintrust
-
-```ts
-import { defineConfig } from 'wrongturn';
-import { braintrustReporter } from 'wrongturn/braintrust';
-
-export default defineConfig({
-  reporters: process.env.BRAINTRUST_API_KEY ? [braintrustReporter({ project: 'Support agent' })] : [],
-});
-```
-
-Each run becomes an experiment, with a row per case and repeat: scores with their reasons, tools, steps and tokens. Use the project your agent's production traces go to, so a run sits beside the traffic it is meant to predict.
-
-It sends inputs and outputs. Check what is in them before you turn it on for replayed data.
-
-## Your own
+## Write one
 
 A reporter has two optional methods. This one posts the summary somewhere:
 
@@ -43,4 +28,72 @@ export const webhook = (url: string): Reporter => ({
 });
 ```
 
-`onRun` is called as each run finishes, and `onEval` once at the end with everything. If either fails, the CLI says so and carries on: the results and the gate do not depend on it. The same shape fits Langfuse or any other store.
+`onRun` is called as each run finishes, and `onEval` once at the end with everything. If either fails, the CLI says so and carries on: the results and the gate do not depend on it. The same shape fits any store.
+
+## Example: Braintrust
+
+Copy this into your project and run `npm install --save-dev braintrust`. The library does not depend on any platform, and most of this carries over to Langfuse or another one.
+
+```ts title="evals/braintrust-reporter.ts"
+import { init } from 'braintrust';
+
+import { readable, type Reporter } from 'wrongturn';
+
+export function braintrustReporter(project: string): Reporter {
+  return {
+    async onEval(result) {
+      const experiment = init({
+        project,
+        experiment: `${result.name}-${result.startedAt}`,
+        metadata: { model: result.model, judgeModel: result.judgeModel, environment: 'eval' },
+      });
+
+      for (const { id, category, input, expected, runs } of result.cases) {
+        const readableExpected =
+          expected === undefined ? undefined : JSON.parse(JSON.stringify(expected, readable));
+
+        for (const { run, output, error, scores, trace, durationMs } of runs) {
+          experiment.log({
+            input,
+            output,
+            expected: readableExpected,
+            error,
+            scores: Object.fromEntries(scores.map(({ name, score }) => [name, score])),
+            metadata: {
+              caseId: id,
+              category,
+              run,
+              tools: trace?.tools,
+              reasons: Object.fromEntries(scores.map(({ name, reason }) => [name, reason])),
+            },
+            metrics: {
+              case_seconds: durationMs / 1000,
+              steps: trace?.steps,
+              prompt_tokens: trace?.usage?.inputTokens,
+              completion_tokens: trace?.usage?.outputTokens,
+            },
+          });
+        }
+      }
+
+      await experiment.flush();
+    },
+  };
+}
+```
+
+```ts title="wrongturn.config.ts"
+import { defineConfig } from 'wrongturn';
+
+import { braintrustReporter } from './evals/braintrust-reporter.js';
+
+export default defineConfig({
+  reporters: process.env.BRAINTRUST_API_KEY ? [braintrustReporter('Support agent')] : [],
+});
+```
+
+Each run becomes an experiment, with a row per case and repeat: scores with their reasons, tools, steps and tokens. Use the project your agent's production traces go to, so a run sits beside the traffic it is meant to predict.
+
+`readable` is a `JSON.stringify` replacer that keeps the functions and patterns in an expectation visible.
+
+It sends inputs and outputs. Check what is in them before you turn it on for replayed data.

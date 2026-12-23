@@ -5,7 +5,6 @@ minimumReleaseAgeExclude:
   - '@ai-sdk/gateway@4.0.178'
   - '@ai-sdk/provider-utils@5.0.98'
   - ai@7.1.17
-  - braintrust@4.4.0
 allowBuilds:
   esbuild: true
   '@swc/core': false
