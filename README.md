@@ -50,6 +50,16 @@ Start with [the quickstart](docs/quickstart.mdx) or [the patterns](docs/patterns
 
 `pnpm check` typechecks, runs the tests, and checks the docs: every page compiles, links resolve, and the quickstart typechecks against the library.
 
+## Releasing
+
+Set the version in `packages/core/package.json` and merge it. Then tag that commit on `main`:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+[The release workflow](.github/workflows/release.yml) runs every check and publishes to npm.
+
 ## Licence
 
 [MIT](LICENSE)
