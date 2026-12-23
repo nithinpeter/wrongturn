@@ -42,6 +42,8 @@ export interface EvalCase<Input, Expected = undefined> {
 }
 
 export interface TaskContext {
+  /** The case's id, or the item's in a replay. A scripted model can look up its replies by it. */
+  caseId: string;
   /** The id given to `--model`. Unset means: use what production uses. */
   modelId: string | undefined;
   /** 0-based repeat of this case. */

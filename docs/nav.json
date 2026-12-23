@@ -6,7 +6,7 @@
   },
   {
     "group": "Guides",
-    "pages": ["guides/fixtures", "guides/pipelines", "guides/replay", "guides/ci", "guides/reporters", "guides/other-sdks"]
+    "pages": ["guides/coding-agents", "guides/fixtures", "guides/pipelines", "guides/replay", "guides/ci", "guides/reporters", "guides/other-sdks"]
   },
   { "group": "Approach", "pages": ["patterns", "platforms", "design"] },
   { "group": "Reference", "pages": ["reference/cli", "reference/api"] }

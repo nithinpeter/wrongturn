@@ -32,6 +32,15 @@ describe('calls', () => {
     expect(await score(scorers.calls, output, edit)).toMatchObject({ score: 1 });
   });
 
+  it('takes any number from `atLeast` up', async () => {
+    const twice = trace([{ name: 'edit' }, { name: 'edit' }, { name: 'edit', error: 'rejected' }]);
+    expect(await score(scorers.calls, twice, { calls: [{ tool: 'edit', atLeast: 1 }] })).toMatchObject({ score: 1 });
+    expect(await score(scorers.calls, twice, { calls: [{ tool: 'edit', atLeast: 3 }] })).toEqual({
+      score: 0,
+      reason: 'edit called 2 times, expected at least 3',
+    });
+  });
+
   it('fails an edit that carried more than it was asked to', async () => {
     const output = trace([{ name: 'edit', input: { title: 'New', body: 'Rewritten' } }]);
     expect(await score(scorers.calls, output, edit)).toEqual({

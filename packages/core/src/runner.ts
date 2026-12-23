@@ -92,7 +92,7 @@ async function runCase(
   const caseRun: CaseRun = { run, durationMs: 0, scores: [] };
 
   try {
-    caseRun.output = await spec.task(evalCase.input, { modelId, run });
+    caseRun.output = await spec.task(evalCase.input, { caseId: evalCase.id, modelId, run });
   } catch (error) {
     caseRun.error = messageOf(error);
   }

@@ -11,11 +11,21 @@
   "homepage": "https://peternith.in/projects/wrongturn/",
   "bugs": "https://github.com/nithinpeter/wrongturn/issues",
   "author": "Nithin Peter",
-  "keywords": ["llm", "evals", "agents", "ai-sdk", "testing"],
+  "keywords": ["llm", "evals", "agents", "ai-sdk", "testing", "agent-skills", "tanstack-intent"],
   "type": "module",
   "engines": { "node": ">=22.18" },
   "bin": { "wrongturn": "./bin/wrongturn.js" },
-  "files": ["bin", "dist"],
+  "files": ["bin", "dist", "skills"],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "ai-sdk": ["dist/ai-sdk.d.ts"],
+      "braintrust": ["dist/braintrust.d.ts"],
+      "replay": ["dist/replay.d.ts"],
+      "scorers": ["dist/scorers.d.ts"]
+    }
+  },
   "exports": {
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
     "./ai-sdk": { "types": "./dist/ai-sdk.d.ts", "default": "./dist/ai-sdk.js" },
@@ -34,7 +44,7 @@
     "papaparse": "^5.7.2",
     "tsx": "^4.23.16"
   },
-  "peerDependencies": { "ai": "^7.0.0", "braintrust": "^4.0.0", "zod": "^4.0.0" },
+  "peerDependencies": { "ai": "*", "braintrust": "*", "zod": "*" },
   "peerDependenciesMeta": {
     "ai": { "optional": true },
     "braintrust": { "optional": true },

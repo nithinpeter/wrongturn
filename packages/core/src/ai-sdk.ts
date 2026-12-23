@@ -10,7 +10,7 @@ import {
   TypeValidationError,
   wrapLanguageModel,
 } from 'ai';
-import { z } from 'zod';
+import { z } from 'zod/v4';
 
 import { fail, pass } from './define.js';
 import { messageOf } from './message-of.js';

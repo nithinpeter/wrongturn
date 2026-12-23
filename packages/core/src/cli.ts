@@ -8,6 +8,7 @@ import { register as registerModules } from 'tsx/esm/api';
 import { compareResults } from './compare.js';
 import { comparisonLines, consoleReporter, reportLines } from './console.js';
 import { type EvalDefinition, firstRepeated } from './define.js';
+import { writeSkillPointers } from './init.js';
 import { findFiles, loadConfig, loadDefinition } from './load.js';
 import {
   readReplay,
@@ -24,6 +25,8 @@ import type { EvalResult } from './types.js';
 import { UsageError } from './usage-error.js';
 
 const USAGE = `Usage:
+  wrongturn init                      let your coding agent find the skills that write evals
+    --dir <directory>                 where it looks for skills, if not .claude/skills or .agents/skills
   wrongturn run [path]                run the evals under evals/, or under evals/<path>
     --case <text>                     only cases whose id or category contains it
     --runs <n>                        repeat each case, one after another
@@ -207,12 +210,31 @@ function report(args: string[]): number {
   return 0;
 }
 
+function init(args: string[]): number {
+  const { values: flags, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { dir: { type: 'string', multiple: true } },
+  });
+  if (positionals.length > 0) throw new UsageError(`init takes no path, got: ${positionals.join(' ')}`);
+
+  for (const { path, outcome } of writeSkillPointers(process.cwd(), flags.dir)) {
+    console.log(`  ${outcome.padEnd(9)}  ${path}${outcome === 'kept' ? ' (not ours, left alone)' : ''}`);
+  }
+  console.log(
+    '\nCommit these. Then ask your coding agent: "add evals to my agent".\n' +
+      'If it was already open, start a new session so that it sees them.'
+  );
+  return 0;
+}
+
 async function main(): Promise<number> {
   const [command, ...args] = process.argv.slice(2);
   if (existsSync('.env')) process.loadEnvFile('.env');
   registerCommonJs();
   registerModules();
 
+  if (command === 'init') return init(args);
   if (command === 'run') return run(args);
   if (command === 'replay') return replay(args);
   if (command === 'report') return report(args);

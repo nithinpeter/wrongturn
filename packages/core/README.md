@@ -6,7 +6,9 @@ Offline evals for LLM agents: run the production harness, record the trajectory,
 npm install --save-dev wrongturn
 ```
 
-Needs Node 22.18+. The `wrongturn/ai-sdk` entry point also needs `ai` 7 and `zod` 4.
+To let your coding agent write the first eval, run `npx wrongturn init` and ask it to "add evals to my agent".
+
+Needs Node 22.18+. The `wrongturn/ai-sdk` entry point also needs `ai` 7.
 
 ```ts
 import { defineEval } from 'wrongturn';

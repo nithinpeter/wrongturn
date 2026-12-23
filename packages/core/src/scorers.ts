@@ -8,8 +8,10 @@ import type { AgentTrace, CheckScorer, ScorerArgs } from './types.js';
 
 export interface ExpectedCall {
   tool: string;
-  /** How many valid calls. Default exactly one. */
+  /** Exactly how many valid calls. Default one. */
   times?: number;
+  /** At least this many, in place of `times`. */
+  atLeast?: number;
   /** The only top-level keys the input may carry. Catches an edit that touches more than it was asked to. */
   onlyKeys?: string[];
   /** Returns why the input is wrong, or null. */
@@ -37,13 +39,21 @@ function countCalls({ toolCalls }: AgentTrace, tool: string): number {
   return toolCalls.filter((call) => call.name === tool).length;
 }
 
-/** Every expected call was made, the expected number of times, with the right input. */
+/**
+ * Every expected call was made, the expected number of times, with the right
+ * input. A call counts when it did not fail, so one that the tool answered with
+ * a refusal does too: check what took effect on the state.
+ */
 export const calls: TraceScorer = check('Calls', ({ output, expected }) => {
   if (!expected.calls) return null;
 
-  const problems = expected.calls.flatMap(({ tool, times = 1, onlyKeys, check: checkInput }) => {
+  const problems = expected.calls.flatMap(({ tool, times = 1, atLeast, onlyKeys, check: checkInput }) => {
     const valid = output.toolCalls.filter((call) => call.name === tool && call.error === undefined);
-    if (valid.length !== times) return [`${tool} called ${valid.length} times, expected ${times}`];
+    const enough = atLeast === undefined ? valid.length === times : valid.length >= atLeast;
+    if (!enough) {
+      const expectedTimes = atLeast === undefined ? times : `at least ${atLeast}`;
+      return [`${tool} called ${valid.length} times, expected ${expectedTimes}`];
+    }
 
     return valid.flatMap(({ input }) => {
       const found: string[] = [];

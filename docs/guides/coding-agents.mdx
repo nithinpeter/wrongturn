@@ -1,0 +1,42 @@
+---
+title: Coding agents
+description: Let Claude Code, Codex, Cursor or another coding agent write your first eval, and know what to check.
+---
+
+The package ships two skills: instructions that a coding agent follows.
+
+| Skill | Ask for |
+|---|---|
+| `setup-evals` | "Add evals to my agent" |
+| `add-case` | "The agent refunded the wrong order. Make sure that cannot happen again" |
+
+## Set it up
+
+```bash
+npm install --save-dev wrongturn
+npx wrongturn init
+```
+
+Commit what `init` writes, and start a new session if your coding agent was already open.
+
+Coding agents look for skills in your project and not in `node_modules`. So `init` writes a short pointer for each skill, which sends the agent to the file in the installed package. When you upgrade the package, the skills change with it.
+
+| Your tool | Reads |
+|---|---|
+| Claude Code | `.claude/skills` |
+| Codex, Cursor, GitHub Copilot, Gemini CLI, OpenCode, Windsurf, Cline, Amp, Goose and others | `.agents/skills` |
+| One that looks somewhere else | `npx wrongturn init --dir <directory>` |
+| One without skills | Tell it: "Read `node_modules/wrongturn/skills/setup-evals/SKILL.md` and follow it" |
+
+The package also carries the keyword that [TanStack Intent](https://tanstack.com/intent) looks for, if you use that to load skills.
+
+## What to check yourself
+
+The agent writes the test and could also write what passes it. Look at these:
+
+- **The expectations.** What should happen is your decision. Cases marked `UNCONFIRMED` rest on a rule the agent found in your code, and nobody has agreed to them yet.
+- **The change to production code.** Often the harness has to accept a model or a tool from outside. That should be a small change with the same behaviour.
+- **That it was seen to fail.** The report says what was broken on purpose and what the eval said.
+- **Which model ran.** A scripted model (`--model scripted`) shows that your tools, guards and history work. It says nothing about your prompt. Run the eval on a real model before you trust it.
+
+In later changes, look twice at a pull request that edits a case or a scorer together with the agent.

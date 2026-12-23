@@ -20,6 +20,19 @@ const listed = JSON.parse(readFileSync(join(docs, 'nav.json'), 'utf8')).flatMap(
 for (const page of pages) if (!listed.includes(page)) problems.push(`${page}: not in nav.json`);
 for (const page of listed) if (!pages.includes(page)) problems.push(`nav.json: no page ${page}`);
 
+// The skills that ship with the package: agents find them by name and description.
+const skills = resolve(docs, '../packages/core/skills');
+for (const file of readdirSync(skills, { recursive: true }).filter((name) => name.endsWith('.md'))) {
+  const text = readFileSync(join(skills, file), 'utf8');
+  if (file.endsWith('SKILL.md')) {
+    const name = text.match(/^---\nname: (\S+)\ndescription: \S.{0,1000}\n---\n/)?.[1];
+    if (name !== dirname(file)) problems.push(`${file}: needs its directory as name, and a description`);
+  }
+  for (const [, target] of text.matchAll(/\]\(([^)#:]+)\)/g)) {
+    if (!existsSync(join(skills, dirname(file), target))) problems.push(`${file}: broken link ${target}`);
+  }
+}
+
 for (const page of pages) {
   const file = join(docs, `${page}.mdx`);
   const [, frontmatter = '', body = ''] =
