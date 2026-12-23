@@ -212,3 +212,20 @@ it('fails a gate in which no check scored, and forgives rounding', async () => {
   const atTheMinimum = await run([check('Most', () => fraction(7, 10, ''))]);
   expect(gateFailures([atTheMinimum], 0.7)).toEqual([]);
 });
+
+it('tells the task which case and repeat it is running', async () => {
+  const seen: unknown[] = [];
+  await runEval(
+    defineEval({
+      name: 'context',
+      cases: [{ id: 'one', input: 1, expected: {} }],
+      task: async (_input, context) => seen.push(context),
+      scorers: [],
+    }),
+    { modelId: 'scripted', runs: 2 }
+  );
+  expect(seen).toEqual([
+    { caseId: 'one', modelId: 'scripted', run: 0 },
+    { caseId: 'one', modelId: 'scripted', run: 1 },
+  ]);
+});

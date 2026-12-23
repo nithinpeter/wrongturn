@@ -5,6 +5,14 @@ description: Every command and flag of wrongturn.
 
 `wrongturn` reads `wrongturn.config.ts` and `.env` from the current directory. Variables already set win over `.env`.
 
+## init
+
+```bash
+wrongturn init [--dir <directory>]
+```
+
+Lets a coding agent find the skills in this package. Writes one short pointer per skill to `.claude/skills` and `.agents/skills` at the root of the repository, or to `--dir`, which can be repeated. Safe to run again: it updates its own files and leaves others alone. See [Coding agents](../guides/coding-agents.mdx).
+
 ## run
 
 ```bash

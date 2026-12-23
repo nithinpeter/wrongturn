@@ -1,0 +1,25 @@
+---
+name: add-case
+description: Turn a bug, a bad conversation or a production trace of an LLM agent into a wrongturn eval case. Use when an agent did something wrong and it must not happen again, or when asked to add a case to an existing eval.
+---
+
+# Add a case from something that went wrong
+
+If there is no `*.eval.ts` yet, use the `setup-evals` skill first, with this as its first case.
+
+1. **Find the wrong turn.** Read the conversation or trace, and name the first step that was wrong and what should have happened there. Later mistakes usually follow from it. If you cannot tell what was right, ask: the expectation is the user's to decide.
+2. **Reduce it.** Keep the shortest input that still causes it, with the state it needs in the eval's fixture. Remove names, emails, ids and anything else that is personal.
+3. **Write the case** beside the others, in their style. The id is a sentence that says what failed, such as `refund outside the window`. Expect the outcome, not the exact wording. Use an existing scorer if one can see the problem. Skip cases a new scorer does not apply to by returning `null`.
+4. **Watch it fail**, before you fix anything:
+   ```bash
+   npx wrongturn run <eval> --case "<id>" --runs 3 --out .evals/before.json
+   ```
+   Say how many model calls that is, and ask before you spend money.
+   Only a real model can show a mistake in how the agent behaves. A scripted one (`--model scripted`) can show a mistake in its code: a guard, a tool, the history.
+   It must fail for the reason you named. If it passes, the case does not show the bug yet: check the input, the state and the history of the conversation. If it fails sometimes, that is a finding, so say how often.
+5. **Stop here unless asked to fix it.** If you are, change the harness and not the case or its scorer. Then run the whole eval, not only the new case:
+   ```bash
+   npx wrongturn run <eval> --runs 3 --compare .evals/before.json
+   ```
+
+Report the case, the reason it failed with, and how often. If only a scripted model was available, say that the failure was scripted and not seen in a real one.

@@ -27,6 +27,14 @@ The `demo/` models are scripts that show the output. To run a real model, copy `
 npm install --save-dev wrongturn
 ```
 
+## Let your coding agent set it up
+
+```bash
+npx wrongturn init
+```
+
+Then ask it to "add evals to my agent". It works with Claude Code, Codex, Cursor and other tools that read agent skills. See [the guide](docs/guides/coding-agents.mdx).
+
 ## What is here
 
 | Path | |

@@ -98,7 +98,7 @@ export async function runReplay(
 
   const rows = await pool(pending, spec.concurrency ?? 8, async ({ item, row }) => {
     try {
-      row.output = await spec.task(item, { modelId, run: 0 });
+      row.output = await spec.task(item, { caseId: row.id, modelId, run: 0 });
       const decision = spec.decide(row.output);
       if (!spec.labels.includes(decision.label)) {
         throw new Error(`decided "${decision.label}", which is not one of: ${spec.labels.join(', ')}`);
