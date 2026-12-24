@@ -44,6 +44,7 @@ Default-export the result from `wrongturn.config.ts`.
 - `runEval(definition, { runs, modelId, judge, reporters })` returns an `EvalResult`. For some of the cases, pass `{ ...definition, cases }`.
 - `summarise(cases)` gives scorer means, flips, errors and mean cost.
 - `consoleReporter(write?)` is the default output.
+- `readable` is a `JSON.stringify` replacer for reporters. It writes functions and patterns as text, where JSON would drop them.
 
 ## wrongturn/ai-sdk
 
@@ -61,6 +62,3 @@ Needs `ai` 7, and the `zod` it asks for: 3.25.76 or later, or 4.
 - `defineReplay(spec)`, default-exported from a `*.replay.ts` file. See [Replay](../guides/replay.mdx).
 - `runReplay`, `writeReplay`, `readReplay` and `reportLabels` are the steps the CLI takes, for use from code.
 
-## wrongturn/braintrust
-
-- `braintrustReporter({ project })`. Needs the `braintrust` package.

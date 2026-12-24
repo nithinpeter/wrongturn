@@ -21,7 +21,6 @@
   "typesVersions": {
     "*": {
       "ai-sdk": ["dist/ai-sdk.d.ts"],
-      "braintrust": ["dist/braintrust.d.ts"],
       "replay": ["dist/replay.d.ts"],
       "scorers": ["dist/scorers.d.ts"]
     }
@@ -30,8 +29,7 @@
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
     "./ai-sdk": { "types": "./dist/ai-sdk.d.ts", "default": "./dist/ai-sdk.js" },
     "./scorers": { "types": "./dist/scorers.d.ts", "default": "./dist/scorers.js" },
-    "./replay": { "types": "./dist/replay.d.ts", "default": "./dist/replay.js" },
-    "./braintrust": { "types": "./dist/braintrust.d.ts", "default": "./dist/braintrust.js" }
+    "./replay": { "types": "./dist/replay.d.ts", "default": "./dist/replay.js" }
   },
   "scripts": {
     "prepack": "pnpm build",
@@ -44,16 +42,14 @@
     "papaparse": "^5.7.2",
     "tsx": "^4.23.16"
   },
-  "peerDependencies": { "ai": "*", "braintrust": "*", "zod": "*" },
+  "peerDependencies": { "ai": "*", "zod": "*" },
   "peerDependenciesMeta": {
     "ai": { "optional": true },
-    "braintrust": { "optional": true },
     "zod": { "optional": true }
   },
   "devDependencies": {
     "@types/papaparse": "^5.5.3",
     "ai": "^7.1.17",
-    "braintrust": "^4.4.0",
     "zod": "^4.6.7"
   }
 }

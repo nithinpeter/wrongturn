@@ -11,6 +11,7 @@ export {
   judged,
   pass,
 } from './define.js';
+export { readable } from './readable.js';
 export { runEval, type RunOptions } from './runner.js';
 export { summarise, type Summary } from './summary.js';
 export { toolResultTexts, traceOf } from './trace.js';
