@@ -1,11 +1,33 @@
-/* Orange, for the wrong branch. */
+/* The home page's ink, paper and orange, in Starlight's names. */
 :root {
-  --sl-color-accent-low: #3a1a06;
-  --sl-color-accent: #c2500a;
-  --sl-color-accent-high: #ffc9a3;
+  --sl-font: 'Overpass Variable', 'Helvetica Neue', Arial, sans-serif;
+  --sl-font-mono: 'Overpass Mono Variable', ui-monospace, Menlo, monospace;
+  --sl-color-accent-low: #3a1c0a;
+  --sl-color-accent: #c2540f;
+  --sl-color-accent-high: #ffb486;
+  --sl-color-white: #f4efe7;
+  --sl-color-gray-1: #e7e2da;
+  --sl-color-gray-2: #c4beb5;
+  --sl-color-gray-3: #989188;
+  --sl-color-gray-4: #5d5750;
+  --sl-color-gray-5: #37322d;
+  --sl-color-gray-6: #1b1815;
+  --sl-color-black: #0c0a09;
 }
 :root[data-theme='light'] {
-  --sl-color-accent-low: #ffe3d0;
+  --sl-color-accent-low: #ffe1cd;
   --sl-color-accent: #b04508;
   --sl-color-accent-high: #6b2a05;
+  --sl-color-white: #0c0a09;
+  --sl-color-gray-1: #1b1815;
+  --sl-color-gray-2: #37322d;
+  --sl-color-gray-3: #5d5750;
+  --sl-color-gray-4: #817a71;
+  --sl-color-gray-5: #c4beb5;
+  --sl-color-gray-6: #ebe7e0;
+  --sl-color-gray-7: #f3f0eb;
+  --sl-color-black: #fbfaf7;
+}
+.site-title img {
+  height: 2.6rem;
 }

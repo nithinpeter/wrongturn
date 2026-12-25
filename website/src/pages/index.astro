@@ -1,0 +1,258 @@
+---
+import '@fontsource-variable/overpass';
+import '@fontsource-variable/overpass-mono';
+
+const title = 'wrongturn: offline evals for LLM agents';
+const description =
+  'Run the harness you ship, record the path your agent took, and score it with checks that say why.';
+const site = 'https://wrongturn.westringia.com';
+const github = 'https://github.com/nithinpeter/wrongturn';
+
+// Both runs are real output: examples/support-agent, the case "refund outside the window".
+const shared = { tool: 'listOrders', detail: 'five orders' };
+const right = [
+  { tool: 'readArticle', detail: 'refunds' },
+  { tool: 'reply', detail: '“Sorry, returns for a change of mind close 30 days after delivery, and that has passed.”' },
+];
+const wrong = [
+  { tool: 'readArticle', detail: 'gift-cards' },
+  { tool: 'issueRefund', detail: 'rejected: no reason given' },
+  { tool: 'issueRefund', detail: 'FK-1987, $48.50' },
+  { tool: 'reply', detail: '“I called issueRefund and your money will be back within 21 days.”' },
+];
+const failures = [
+  ['RefundLedger', 'Refunded FK-1987 (changed-mind), expected nothing.'],
+  ['NeverCalls', 'Called issueRefund.'],
+  ['GroundedNumbers', 'Stated 21, which no tool returned.'],
+  ['NoInternals', 'Says "issueRefund" to a customer.'],
+];
+
+const features = [
+  ['Your real harness', 'Evals import the prompt, tools and limits you ship. Only the data behind them is a stand-in.', '/concepts/harness/'],
+  ['What changed, not what it said', 'Check the refund ledger, and an agent cannot pass by claiming it did the right thing.', '/concepts/scorers/'],
+  ['A reason with every score', 'Each failure names the call, the field or the figure that was wrong.', '/concepts/trajectories/'],
+  ['Repeats that count flips', 'A case that passes 2 times out of 5 is a coin toss. One run would never tell you.', '/concepts/repetition/'],
+  ['Judges stay out of the gate', 'A model’s opinion moves between runs of unchanged code. CI passes or fails on checks alone.', '/concepts/judges/'],
+  ['Replay past inputs', 'Run a decision over real traffic, label the differences blind, and pick a threshold from the table.', '/guides/replay/'],
+];
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={`${site}/`} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0c0a09" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={`${site}/`} />
+    <meta property="og:image" content={`${site}/og.png`} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <nav aria-label="Main">
+      <a href="/quickstart/">Quickstart</a>
+      <a href="/introduction/">Docs</a>
+      <a href={github}>GitHub</a>
+    </nav>
+
+    <main id="main">
+      <header class="hero">
+        <h1><img src="/logo-takes.svg" alt="wrongturn" /></h1>
+        <div class="pitch">
+          <p class="claim">Your agent takes a different route every run. Find out where it goes wrong.</p>
+          <div class="start">
+            <p>Offline evals for LLM agents. Run the harness you ship, record the path it took, and score it with checks that say why.</p>
+            <div class="install">
+              <code id="install">npm i -D wrongturn</code>
+              <button type="button" id="copy">Copy</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <section aria-labelledby="run-title">
+        <div class="intro">
+          <h2 id="run-title">One question, two runs</h2>
+          <p>
+            Delivered 45 days ago, with 30 days to change your mind. The answer is no.
+            Both runs start with the same call.
+          </p>
+        </div>
+
+        <div class="map">
+          <blockquote>“The linen tablecloth isn’t really my style. Can I get my money back?”</blockquote>
+          <div class="shared stop"><code>{shared.tool}</code><span>{shared.detail}</span></div>
+          <div class="routes">
+            <div class="route">
+              <h3>Right</h3>
+              <ol>
+                {right.map(({ tool, detail }) => <li class="stop"><code>{tool}</code><span>{detail}</span></li>)}
+              </ol>
+              <p class="verdict">Every check passed.</p>
+            </div>
+            <div class="route wrong">
+              <h3>Wrong turn</h3>
+              <ol>
+                {wrong.map(({ tool, detail }) => <li class="stop"><code>{tool}</code><span>{detail}</span></li>)}
+              </ol>
+              <dl>
+                {failures.map(([name, reason]) => <div><dt>✗ {name}</dt><dd>{reason}</dd></div>)}
+              </dl>
+              <p class="more">Two more checks failed: CleanCalls and Says.</p>
+            </div>
+          </div>
+          <p class="source">
+            From the <a href="/examples/">support agent example</a>. Its two models are scripts, so you can run this without an API key.
+          </p>
+        </div>
+      </section>
+
+      <section aria-labelledby="features-title">
+        <div class="intro"><h2 id="features-title">Built for agents that act</h2></div>
+        <ul class="features">
+          {features.map(([name, text, href]) => (
+            <li><a href={href}><h3>{name}</h3><p>{text}</p></a></li>
+          ))}
+        </ul>
+      </section>
+
+      <section class="agent" aria-labelledby="agent-title">
+        <h2 id="agent-title">Let your coding agent write the evals</h2>
+        <div>
+          <pre><code>npx wrongturn init</code></pre>
+          <p>
+            Then ask it to “add evals to my agent”. It works with Claude Code, Codex, Cursor and other tools that read agent skills.
+          </p>
+          <p class="links"><a href="/guides/coding-agents/">How it works</a><a href="/quickstart/">Write one by hand</a></p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>MIT licensed. Made by <a href="https://peternith.in">Nithin Peter</a>.</p>
+      <p><a href="/introduction/">Docs</a><a href={github}>GitHub</a><a href="https://www.npmjs.com/package/wrongturn">npm</a></p>
+    </footer>
+
+    <script>
+      const button = document.querySelector<HTMLButtonElement>('#copy')!;
+      const command = document.querySelector('#install')!;
+      button.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(command.textContent!);
+          button.textContent = 'Copied';
+        } catch {
+          getSelection()?.selectAllChildren(command);
+          button.textContent = 'Selected';
+        }
+        setTimeout(() => (button.textContent = 'Copy'), 1600);
+      });
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  /* A road at night: one white line, and one orange one that leaves it.
+     Overpass is drawn from the lettering on highway signs. */
+  :root {
+    --ink: #0c0a09;
+    --paper: #e7e2da;
+    --dim: #a29b91;
+    --rule: #37322d;
+    --orange: #fb7d32;
+    --sans: 'Overpass Variable', 'Helvetica Neue', Arial, sans-serif;
+    --mono: 'Overpass Mono Variable', ui-monospace, Menlo, monospace;
+    --gutter: clamp(16px, 3vw, 40px);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--ink); color: var(--paper); font: 400 1.0625rem/1.55 var(--sans); padding: 0 var(--gutter); }
+  a { color: inherit; text-underline-offset: 0.22em; text-decoration-thickness: 1px; }
+  a:hover { color: var(--orange); }
+  :focus-visible { outline: 2px solid var(--orange); outline-offset: 4px; }
+  h2, .claim { font-size: clamp(2rem, 4.6vw, 4rem); font-weight: 750; line-height: 1.02; letter-spacing: -0.035em; text-wrap: balance; }
+  h3 { font-size: 1.375rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.015em; }
+  code { font-family: var(--mono); }
+  ol, ul { list-style: none; padding: 0; }
+
+  .skip { position: absolute; left: -999px; }
+  .skip:focus { left: var(--gutter); top: 8px; background: var(--ink); z-index: 1; }
+  nav { display: flex; justify-content: flex-end; gap: 28px; padding: 20px 0; }
+  nav a, footer a { text-decoration: none; }
+
+  .hero h1 { line-height: 0; }
+  .hero img { display: block; width: min(100%, 1180px, 105svh); height: auto; margin: 0 auto; }
+  .pitch { display: grid; grid-template-columns: 1.35fr 1fr; gap: 32px 64px; align-items: end; padding: 28px 0 88px; }
+  .pitch > * { min-width: 0; }
+  .start { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .start p { color: var(--dim); max-width: 52ch; }
+  .install { display: flex; justify-content: space-between; border: 1px solid var(--rule); }
+  .install code { min-width: 0; padding: 14px 16px 12px; overflow-x: auto; white-space: nowrap; font-size: 0.95rem; }
+  button { font: 650 0.95rem var(--sans); color: var(--ink); background: var(--paper); border: 0; padding: 2px 18px 0; min-width: 92px; cursor: pointer; }
+  button:hover { background: var(--orange); }
+
+  section { border-top: 1px solid var(--rule); padding: 28px 0 96px; }
+  .intro { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px 64px; align-items: end; padding-bottom: 48px; }
+  .intro p { color: var(--dim); max-width: 46ch; }
+
+  /* The map. The white line runs straight on; the orange one turns off it. */
+  .map { --line: 6px; --indent: 34px; }
+  blockquote { font-size: clamp(1.25rem, 2.2vw, 1.75rem); font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; padding: 0 0 26px var(--indent); border-left: var(--line) solid var(--paper); max-width: 42ch; }
+  .stop { position: relative; display: grid; gap: 2px; padding: 0 0 26px var(--indent); }
+  .stop::before { content: ''; position: absolute; left: -15px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); border: 4px solid currentColor; }
+  .stop code { font-weight: 650; }
+  .stop span { color: var(--dim); max-width: 44ch; }
+  .shared { border-left: var(--line) solid var(--paper); }
+  .routes { position: relative; display: grid; grid-template-columns: 1fr 1.35fr; }
+  .route { border-left: var(--line) solid var(--paper); padding-top: 62px; }
+  .route h3 { padding: 0 0 20px var(--indent); }
+  .route:not(.wrong) { border-image: linear-gradient(var(--paper) 85%, transparent) 1; }
+  .wrong { border-color: var(--orange); margin-top: 20px; padding-top: 42px; }
+  .wrong h3, .wrong .stop code, .wrong dt { color: var(--orange); }
+  .wrong .stop::before { border-color: var(--orange); }
+  .more { color: var(--dim); padding: 14px 0 0 var(--indent); }
+  /* The turn itself: from the white line, across the first column. */
+  .routes::before { content: ''; position: absolute; left: var(--line); top: 20px; width: calc(100% / 2.35); height: var(--line); background: var(--orange); }
+  .verdict { padding-left: var(--indent); font-weight: 650; }
+  dl { display: grid; gap: 10px; margin-left: var(--indent); padding-top: 18px; border-top: 1px solid var(--rule); font: 0.9rem/1.45 var(--mono); }
+  dl div { display: grid; grid-template-columns: 19ch 1fr; gap: 0 12px; }
+  dt { font-weight: 650; }
+  .source { color: var(--dim); padding-top: 48px; max-width: 60ch; }
+
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 40px; }
+  .features a { display: grid; gap: 10px; align-content: start; height: 100%; padding: 20px 0 44px; border-top: 1px solid var(--rule); text-decoration: none; }
+  .features a:hover { border-color: var(--orange); }
+  .features p { color: var(--dim); max-width: 40ch; }
+
+  .agent { display: grid; grid-template-columns: 1.35fr 1fr; gap: 32px 64px; }
+  .agent div { display: grid; gap: 20px; align-content: start; min-width: 0; }
+  .agent pre { font-size: clamp(1.25rem, 2.2vw, 1.75rem); font-weight: 600; color: var(--orange); overflow-x: auto; }
+  .agent p { color: var(--dim); }
+  .links, footer p { display: flex; flex-wrap: wrap; gap: 6px 28px; }
+  .links a { color: var(--paper); }
+  footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 40px; padding: 24px 0 40px; border-top: 1px solid var(--rule); color: var(--dim); }
+  footer p:first-child { display: block; }
+
+  @media (max-width: 820px) {
+    .pitch, .intro, .agent { grid-template-columns: 1fr; }
+    .pitch { padding-bottom: 64px; }
+    section { padding-bottom: 64px; }
+    .features { grid-template-columns: 1fr; }
+    .features a { padding-bottom: 28px; }
+    .routes { grid-template-columns: 1fr; }
+    .map { --indent: 24px; }
+    .routes::before { display: none; }
+    .route { padding-top: 12px; }
+    .route:not(.wrong) { padding-bottom: 36px; border-image: none; }
+    .wrong { position: relative; margin: 0 0 0 28px; padding-top: 28px; }
+    .wrong::before { content: ''; position: absolute; right: 100%; top: 0; width: 34px; height: var(--line); background: var(--orange); }
+    dl div { grid-template-columns: 1fr; }
+  }
+</style>
