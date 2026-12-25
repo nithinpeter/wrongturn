@@ -1,0 +1,7 @@
+# The docs site, https://wrongturn.westringia.com
+[build]
+  command = "pnpm --filter wrongturn-website build"
+  publish = "website/dist"
+
+[build.environment]
+  NODE_VERSION = "24"

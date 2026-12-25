@@ -1,0 +1,11 @@
+/* Orange, for the wrong branch. */
+:root {
+  --sl-color-accent-low: #3a1a06;
+  --sl-color-accent: #c2500a;
+  --sl-color-accent-high: #ffc9a3;
+}
+:root[data-theme='light'] {
+  --sl-color-accent-low: #ffe3d0;
+  --sl-color-accent: #b04508;
+  --sl-color-accent-high: #6b2a05;
+}
