@@ -153,6 +153,7 @@ it('records what a tool returned at the time, whatever happens to it later', asy
   });
 
   expect(trace.toolCalls[0]!.output).toEqual({ status: 'delivered' });
+  expect(trace.toolCalls[0]!.durationMs).toBeGreaterThanOrEqual(0);
 });
 
 it("names an error that has no message, and still calls the harness's own callbacks", async () => {

@@ -29,11 +29,18 @@ Runs every `*.eval.ts` under `evals/`, or under `evals/<path>`. The path can als
 | `--judge-model <id>` | Passed to the config's `judge` |
 | `--no-judge` | Leave judge scorers out |
 | `--local` | Leave the configured reporters out |
-| `--out <file>` | Save every input, output, trace and score as JSON, after each eval |
-| `--compare <file>` | Show what moved since a file saved with `--out` |
+| `--no-save` | Do not add this run to `.wrongturn/runs/` |
+| `--out <file>` | Also save the run to this file |
+| `--compare <file>` | Show what moved since a saved run |
 | `--gate [share]` | Exit 1 when a check's mean is below the share (default 1), a run failed, or an eval had no check that scored |
 
 Every eval file is loaded before the first one runs, so a broken file costs no model calls.
+
+### Saved runs
+
+Each run is saved to `.wrongturn/runs/<id>.json`, after each eval. The file holds every input, output, tool call and score, with the flags, the commit, the branch, and whether there were uncommitted changes.
+
+**It can hold customer data.** The directory ignores itself in git, but the files stay on your disk until you delete them. Turn saving off with `--no-save`, or with `save: false` in the config. `--out` still writes its file.
 
 ## replay
 
@@ -41,7 +48,7 @@ Every eval file is loaded before the first one runs, so a broken file costs no m
 wrongturn replay <path> [--model <id>] [--limit <n>] [--out-dir <directory>]
 ```
 
-Runs one `*.replay.ts`. Writes `results.json` and `to-label.csv` to `.evals/<name>/<time>/` unless `--out-dir` says otherwise. Stops if that directory already has a sheet.
+Runs one `*.replay.ts`. Writes `results.json` and `to-label.csv` to `.wrongturn/replays/<name>/<time>/` unless `--out-dir` says otherwise. Stops if that directory already has a sheet.
 
 ## report
 

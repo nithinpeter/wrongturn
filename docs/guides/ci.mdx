@@ -6,9 +6,9 @@ description: Save a run before you change the harness, compare afterwards, and g
 ## While you work
 
 ```bash
-wrongturn run support --runs 3 --out .evals/before.json
+wrongturn run support --runs 3 --out .wrongturn/before.json
 # change the harness
-wrongturn run support --runs 3 --compare .evals/before.json
+wrongturn run support --runs 3 --compare .wrongturn/before.json
 ```
 
 ```text
@@ -21,7 +21,7 @@ support, compared with the saved run (cases both have):
 
 Only cases in both runs are compared, so adding a case does not move the numbers. Runs that failed have no scores, so they are counted and listed on their own lines. Paste the output in the pull request: it is the evidence for the change.
 
-The saved file also holds every input, reply and tool call. Open it to see why a case failed.
+`--out` gives the run a name you can remember. Every run is also saved to `.wrongturn/runs/`, and `--compare` reads those files too. They hold every input, reply and tool call: open one to see why a case failed. To keep them off your disk, see [Saved runs](../reference/cli.mdx).
 
 ## In CI
 

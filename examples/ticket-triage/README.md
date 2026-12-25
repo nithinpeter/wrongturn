@@ -5,7 +5,7 @@ One model call that scores how urgent a support ticket is, for a made-up web hos
 ```bash
 pnpm eval --model demo/wobbly      # no key needed; borderline tickets flip
 pnpm replay --model demo/wobbly    # writes a sheet to label
-pnpm report .evals/triage/<run>/to-label.csv
+pnpm report .wrongturn/replays/triage/<run>/to-label.csv
 pnpm eval                          # a real model; needs .env
 ```
 

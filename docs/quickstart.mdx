@@ -168,4 +168,4 @@ Delete "Complete a task only when asked to" from the prompt, or make `completeTo
 
 - Add a case each time you see the agent do something wrong. See [Cases](./concepts/cases.mdx).
 - Add an [LLM judge](./concepts/judges.mdx) once the checks run out, not before.
-- Save a run with `--out` before you change the harness, and `--compare` with it afterwards.
+- Every run is saved to `.wrongturn/runs/`. After you change the harness, `--compare` with the one from before.

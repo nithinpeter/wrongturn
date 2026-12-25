@@ -2,6 +2,7 @@ node_modules/
 dist/
 .env
 .evals/
+.wrongturn/
 *.log
 .DS_Store
 .quickstart/

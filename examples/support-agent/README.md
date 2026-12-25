@@ -29,7 +29,7 @@ pnpm chat                          # talk to it; add demo/careful to need no key
 - `RefundLedger: … (changed-mind), expected … (damaged)`: right order, wrong reason. Look at the tool's `reason` options.
 - `MaxCalls: readArticle 2 times`: it read articles it did not need. Look at their titles, which are all it sees when choosing.
 - `GroundedNumbers: Stated N`: often a deadline the model worked out itself. Allow it in `KNOWN` if that is fine, or tell it not to.
-- `Finished: Stopped on a tool call`: open the run saved with `--out` and look for one call repeated.
+- `Finished: Stopped on a tool call`: open the saved run in `.wrongturn/runs/` and look for one call repeated.
 
 ## Known gaps
 
