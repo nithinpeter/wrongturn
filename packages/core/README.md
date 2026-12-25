@@ -28,4 +28,4 @@ export default defineEval({
 npx wrongturn run support --runs 3
 ```
 
-[Docs](https://peternith.in/projects/wrongturn/docs/) · [Examples](https://github.com/nithinpeter/wrongturn/tree/main/examples)
+[Docs](https://wrongturn.westringia.com/introduction/) · [Examples](https://github.com/nithinpeter/wrongturn/tree/main/examples)

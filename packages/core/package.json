@@ -8,7 +8,7 @@
     "url": "git+https://github.com/nithinpeter/wrongturn.git",
     "directory": "packages/core"
   },
-  "homepage": "https://peternith.in/projects/wrongturn/",
+  "homepage": "https://wrongturn.westringia.com",
   "bugs": "https://github.com/nithinpeter/wrongturn/issues",
   "author": "Nithin Peter",
   "keywords": ["llm", "evals", "agents", "ai-sdk", "testing", "agent-skills", "tanstack-intent"],
