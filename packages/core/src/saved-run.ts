@@ -12,7 +12,7 @@ import { UsageError } from './usage-error.js';
 const VERSION = 1;
 
 /** Where runs and replays go, relative to the current directory. */
-const STORE = '.wrongturn';
+export const STORE = '.wrongturn';
 
 export interface GitState {
   commit: string;
@@ -30,6 +30,10 @@ export interface RunInfo {
   args: string[];
   /** Unset outside a repository. */
   git?: GitState;
+}
+
+export interface SavedRun extends RunInfo {
+  results: EvalResult[];
 }
 
 function git(...args: string[]): string {
@@ -93,7 +97,8 @@ function parseJson(text: string): unknown {
   }
 }
 
-export function readRun(file: string): EvalResult[] {
+/** Files saved by 0.2.0 have only `results`. */
+export function readSaved(file: string): SavedRun {
   if (!existsSync(file)) throw new UsageError(`No saved run at ${file}`);
 
   const saved = parseJson(readFileSync(file, 'utf8'));
@@ -106,5 +111,9 @@ export function readRun(file: string): EvalResult[] {
     Array.isArray(saved.results);
   if (!isRun) throw new UsageError(`${file} is not a run saved by this version`);
 
-  return saved.results as EvalResult[];
+  return saved as unknown as SavedRun;
+}
+
+export function readRun(file: string): EvalResult[] {
+  return readSaved(file).results;
 }

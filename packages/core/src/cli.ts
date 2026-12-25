@@ -24,6 +24,7 @@ import { describeRun, openStore, readRun, saveRun, timestamp, writeRun } from '.
 import { gateFailures } from './summary.js';
 import type { EvalResult } from './types.js';
 import { UsageError } from './usage-error.js';
+import { openBrowser, startView } from './view.js';
 
 const USAGE = `Usage:
   wrongturn init                      let your coding agent find the skills that write evals
@@ -39,6 +40,8 @@ const USAGE = `Usage:
     --no-save                         do not save the run to .wrongturn/runs
     --compare <file>                  show what moved since a saved run
     --gate [share]                    exit 1 when a check's mean is below it (default 1)
+  wrongturn view                      look through the saved runs in a browser
+    --port <n>  --no-open
   wrongturn replay <path>             run a replay, write results.json and to-label.csv
     --model <id>  --limit <n>  --out-dir <directory>
   wrongturn report <to-label.csv>     score the labelled rows
@@ -225,6 +228,22 @@ function report(args: string[]): number {
   return 0;
 }
 
+async function view(args: string[]): Promise<never> {
+  const { values: flags, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { port: { type: 'string' }, 'no-open': { type: 'boolean' } },
+  });
+  if (positionals.length > 0) throw new UsageError(`view takes no path, got: ${positionals.join(' ')}`);
+
+  const url = await startView(positiveInteger('--port', flags.port));
+  console.log(`Saved runs: ${url}\nPress Ctrl+C to stop.`);
+  if (!flags['no-open'] && process.stdout.isTTY) openBrowser(url);
+
+  // Until Ctrl+C.
+  return new Promise(() => {});
+}
+
 function init(args: string[]): number {
   const { values: flags, positionals } = parseArgs({
     args,
@@ -251,6 +270,7 @@ async function main(): Promise<number> {
 
   if (command === 'init') return init(args);
   if (command === 'run') return run(args);
+  if (command === 'view') return view(args);
   if (command === 'replay') return replay(args);
   if (command === 'report') return report(args);
 

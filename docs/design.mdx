@@ -15,6 +15,7 @@ The library is about a dozen small modules: the recorder, the runner, scoring, j
 - **Repeats are always sequential.** It is how the runner works, not a concurrency setting each eval has to remember.
 - **`check` and `judged` are different kinds.** "Never gate on a judge" is not a rule to remember: `--gate` cannot see them.
 - **Flips are reported.** Nobody has to count them by eye.
+- **Runs stay on your machine.** They are saved and shown without an account, and nothing is sent anywhere.
 - **Overrides are arguments.** `--model` reaches the task as `modelId`, not through an environment variable.
 
 ## Choices worth knowing
@@ -29,6 +30,6 @@ The library is about a dozen small modules: the recorder, the runner, scoring, j
 ## Not here, on purpose
 
 - **A prompt registry.** See [Why not a prompt platform?](./platforms.mdx)
-- **A dashboard.** Use a reporter.
+- **A dashboard for a team.** `wrongturn view` shows the runs saved on your machine. To share them, use a reporter.
 - **Generated cases.** They tend to be easy in the same way. Take cases from production.
 - **An overall score.** An average of unlike things hides the one that broke.
