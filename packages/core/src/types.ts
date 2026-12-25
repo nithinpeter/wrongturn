@@ -99,6 +99,12 @@ export interface ScoreResult extends ScoreValue {
   kind: ScorerKind;
 }
 
+/** A judge that failed to answer: no credits, a timeout, or a reply in the wrong shape. */
+export interface Unjudged {
+  name: string;
+  reason: string;
+}
+
 /** What one run did and cost, whatever shape the driver's output has. */
 export interface RunTrace {
   steps: number;
@@ -117,6 +123,8 @@ export interface CaseRun {
   error?: string;
   trace?: RunTrace;
   scores: ScoreResult[];
+  /** Judge scorers that gave no score. Left out of `scores`, because it says nothing about the agent. */
+  unjudged?: Unjudged[];
 }
 
 export interface CaseResult {

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { z } from 'zod';
 
+import { consoleReporter } from '../src/console.js';
 import { check, defineEval, fail, fraction, judged, pass } from '../src/define.js';
 import { runEval } from '../src/runner.js';
 import { gateFailures, summarise } from '../src/summary.js';
@@ -55,7 +56,7 @@ it('reports a case that flips between repeats', async () => {
   ]);
 });
 
-it('scores 0 when a scorer throws or the judge cannot answer', async () => {
+it('scores 0 when a check throws, and leaves out a judge that cannot answer', async () => {
   const result = await runEval(
     defineEval({
       name: 'broken',
@@ -73,8 +74,19 @@ it('scores 0 when a scorer throws or the judge cannot answer', async () => {
 
   expect(result.cases[0]!.runs[0]!.scores).toEqual([
     { name: 'Throws', kind: 'check', score: 0, reason: 'scorer threw: oops' },
-    { name: 'Judged', kind: 'judge', score: 0, reason: 'judge failed: cut off mid-JSON' },
   ]);
+  expect(result.cases[0]!.runs[0]!.unjudged).toEqual([{ name: 'Judged', reason: 'cut off mid-JSON' }]);
+
+  const { scorers, unjudged } = summarise(result.cases);
+  expect(scorers.map(({ name }) => name)).toEqual(['Throws']);
+  expect(unjudged).toEqual([{ caseId: 'a', run: 0, scorer: 'Judged', reason: 'cut off mid-JSON' }]);
+
+  const lines: string[] = [];
+  const reporter = consoleReporter((line) => lines.push(line));
+  await reporter.onRun?.('broken', result.cases[0]!, result.cases[0]!.runs[0]!);
+  await reporter.onEval?.(result);
+  expect(lines).toContain('  ? a / Judged: could not judge: cut off mid-JSON');
+  expect(lines).toContain('  ? Judged could not judge 1 of 1 runs, which are not in its score');
 });
 
 it('leaves judge scorers out, and says so, without a judge', async () => {

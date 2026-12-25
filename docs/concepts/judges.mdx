@@ -40,7 +40,7 @@ When the function returns undefined, judge scorers are left out and the summary 
 1. **Never gate on a judge.** Its scores move between runs of unchanged code. `--gate` ignores them. Look at the trend over several runs.
 2. **Use another model family.** A model is a poor critic of its own work. You get a warning when the ids share a provider prefix.
 3. **Fix the judge.** `--model` changes the agent and never the judge, so scores stay comparable. `--judge-model` changes it on purpose.
-4. **A judge that could not answer scores 0.** A reply cut off mid-JSON, or in the wrong shape, is not a pass.
+4. **A judge that could not answer gives no score.** No credits, a timeout or a reply in the wrong shape says nothing about your agent. Those runs are left out of the mean, marked `?`, and counted in the summary.
 5. **Give it the ground truth.** Write the right answer in prose in the case. "Is this good?" has no stable answer.
 
 For something other than pass or fail, `judge.ask(prompt, schema)` sends a zod schema with the prompt, so the model knows the shape to answer in. It throws when the reply does not fit. Some models ignore schemas, so name the fields in the prompt as well.
