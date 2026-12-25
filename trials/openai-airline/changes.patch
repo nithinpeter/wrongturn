@@ -1,0 +1,179 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..606dfa3
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,2 @@
++node_modules
++.evals/
+diff --git a/index.ts b/index.ts
+index 10a41f8..f27e9e0 100644
+--- a/index.ts
++++ b/index.ts
+@@ -1,12 +1,12 @@
+ import { z } from 'zod';
+ import readline from 'node:readline/promises';
+-import { Agent, withTrace, tool, run, RunContext } from '@openai/agents';
++import { Agent, withTrace, tool, run, RunContext, type Runner } from '@openai/agents';
+ import { RECOMMENDED_PROMPT_PREFIX } from '@openai/agents-core/extensions';
+ 
+ // ------------------------------------------------
+ // Context
+ 
+-interface AirlineAgentContext {
++export interface AirlineAgentContext {
+   passengerName?: string;
+   confirmationNumber?: string;
+   seatNumber?: string;
+@@ -115,16 +115,49 @@ const triageAgent = Agent.create({
+ faqAgent.handoffs = [triageAgent];
+ seatBookingAgent.handoffs = [triageAgent];
+ 
++// ------------------------------------------------
++// Conversation
++
++export function startConversation() {
++  return {
++    currentAgent: triageAgent,
++    context: {} as AirlineAgentContext,
++    inputItems: [] as any[],
++  };
++}
++
++export type Conversation = ReturnType<typeof startConversation>;
++
++/** One customer message in, one agent run out. Without a runner, the SDK's default one is used. */
++export async function takeTurn(
++  conversation: Conversation,
++  userInput: string,
++  runner?: Runner,
++) {
++  const { currentAgent, context, inputItems } = conversation;
++  inputItems.push({ content: userInput, role: 'user' });
++  const result = await (runner
++    ? runner.run(currentAgent, inputItems, { context })
++    : run(currentAgent, inputItems, { context }));
++
++  // Defensive: check if history and lastAgent exist
++  if ((result as any).history) {
++    conversation.inputItems = (result as any).history;
++  }
++  if ((result as any).lastAgent) {
++    conversation.currentAgent = (result as any).lastAgent;
++  }
++  return result;
++}
++
+ // ------------------------------------------------
+ // Main function
+ 
+ // CLI runner loop
+-const rl = readline.createInterface({
+-  input: process.stdin,
+-  output: process.stdout,
+-});
+-
+-async function promptUser(query: string): Promise<string | null> {
++async function promptUser(
++  rl: readline.Interface,
++  query: string,
++): Promise<string | null> {
+   try {
+     return await rl.question(query);
+   } catch (error: any) {
+@@ -141,19 +174,21 @@ function isExitCommand(input: string): boolean {
+ }
+ 
+ async function main() {
++  const rl = readline.createInterface({
++    input: process.stdin,
++    output: process.stdout,
++  });
+   try {
+-    let currentAgent = triageAgent;
+-    const context: AirlineAgentContext = {};
+-    let inputItems: any[] = [];
++    const conversation = startConversation();
++    const { context } = conversation;
+     while (true) {
+-      const userInput = await promptUser('Enter your message: ');
++      const userInput = await promptUser(rl, 'Enter your message: ');
+       if (userInput === null || isExitCommand(userInput)) {
+         return;
+       }
+ 
+       await withTrace('Customer service', async () => {
+-        inputItems.push({ content: userInput, role: 'user' });
+-        const result = await run(currentAgent, inputItems, { context });
++        const result = await takeTurn(conversation, userInput);
+ 
+         console.log(
+           '-----------------------------------------------------------',
+@@ -187,13 +222,6 @@ async function main() {
+             console.log(`${agentName}: Skipping item: ${newItem.type}`);
+           }
+         }
+-        // Defensive: check if history and lastAgent exist
+-        if ((result as any).history) {
+-          inputItems = (result as any).history;
+-        }
+-        if ((result as any).lastAgent) {
+-          currentAgent = (result as any).lastAgent;
+-        }
+       });
+     }
+   } finally {
+@@ -201,7 +229,10 @@ async function main() {
+   }
+ }
+ 
+-main().catch((error) => {
+-  console.error(error);
+-  process.exit(1);
+-});
++// Only when run as a program, so that the evals can import this file.
++if (import.meta.main) {
++  main().catch((error) => {
++    console.error(error);
++    process.exit(1);
++  });
++}
+diff --git a/package.json b/package.json
+index 9790cd1..4ac2cab 100644
+--- a/package.json
++++ b/package.json
+@@ -1,16 +1,18 @@
+ {
+   "private": true,
+   "name": "customer-service",
+-  "dependencies": {
+-    "@openai/agents": "workspace:*",
+-    "@openai/agents-core": "workspace:*",
+-    "zod": "^4.6.7"
+-  },
++  "type": "module",
+   "scripts": {
+     "build-check": "tsc --noEmit",
+     "start": "node index.ts"
+   },
+-  "engines": {
+-    "node": "^22.18.0 || ^24.0.0 || >=26.0.0"
++  "dependencies": {
++    "@openai/agents": "^0.25.0",
++    "@openai/agents-core": "^0.25.0",
++    "zod": "^4.6.7"
++  },
++  "devDependencies": {
++    "@types/node": "^22",
++    "typescript": "^5.9.3"
+   }
+ }
+diff --git a/tsconfig.json b/tsconfig.json
+index 150a096..c04006a 100644
+--- a/tsconfig.json
++++ b/tsconfig.json
+@@ -1,3 +1 @@
+-{
+-  "extends": "../../tsconfig.examples.json"
+-}
++{"compilerOptions":{"target":"ES2023","module":"NodeNext","strict":true,"skipLibCheck":true,"noEmit":true,"allowImportingTsExtensions":true}}

@@ -42,6 +42,7 @@ Then ask it to "add evals to my agent". It works with Claude Code, Codex, Cursor
 | [`packages/core`](packages/core) | The library and its CLI |
 | [`examples/support-agent`](examples/support-agent) | A multi-step agent: Vercel AI SDK, OpenRouter, a fixture shop |
 | [`examples/ticket-triage`](examples/ticket-triage) | One classifying call: repeats, flips and a replay |
+| [`trials`](trials) | Evals that a coding agent wrote for six open source agents |
 | [`docs`](docs) | The guide, in plain MDX with no components. `nav.json` has the order |
 
 Start with [the quickstart](docs/quickstart.mdx) or [the patterns](docs/patterns.mdx).

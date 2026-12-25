@@ -1,0 +1,259 @@
+diff --git a/.gitignore b/.gitignore
+index 5c90d73..c10e6c9 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -6,3 +6,4 @@ dist
+ .env
+ *.db
+ *.db-*
++.evals
+diff --git a/package.json b/package.json
+index 209a45f..90baf81 100644
+--- a/package.json
++++ b/package.json
+@@ -27,7 +27,7 @@
+   "devDependencies": {
+     "@types/node": "^22.19.7",
+     "mastra": "latest",
+-    "tsx": "catalog:",
++    "tsx": "^4.23.0",
+     "typescript": "^5.9.3"
+   }
+ }
+diff --git a/src/mastra/agents/sql-agent.ts b/src/mastra/agents/sql-agent.ts
+index cc286b4..e9ee2ee 100644
+--- a/src/mastra/agents/sql-agent.ts
++++ b/src/mastra/agents/sql-agent.ts
+@@ -1,13 +1,16 @@
+ import { Agent } from '@mastra/core/agent';
++import type { Client } from '@libsql/client';
+ import { Memory } from '@mastra/memory';
+-import { introspectDatabase } from '../tools/introspect-database';
+-import { executeSql } from '../tools/execute-sql';
++import { createIntrospectDatabase } from '../tools/introspect-database';
++import { createExecuteSql } from '../tools/execute-sql';
+ 
+-export const sqlAgent = new Agent({
+-  id: 'sql-agent',
+-  name: 'SQL Agent',
+-  model: 'openai/gpt-6.1-terra',
+-  instructions: `You are a SQL assistant that helps users query a local SQLite database using natural language.
++/** Both tools open `./data.db` unless they are given a database. */
++export const createSqlAgent = (db?: Client) =>
++  new Agent({
++    id: 'sql-agent',
++    name: 'SQL Agent',
++    model: 'openai/gpt-6.1-terra',
++    instructions: `You are a SQL assistant that helps users query a local SQLite database using natural language.
+ 
+ ## Tools
+ 
+@@ -39,6 +42,6 @@ You have two tools:
+ - Present results clearly. For tabular data, format as a markdown table.
+ - If the query returns no results, explain possible reasons.
+ - If you're unsure about the schema, call introspect-database again.`,
+-  tools: { introspectDatabase, executeSql },
+-  memory: new Memory(),
+-});
++    tools: { introspectDatabase: createIntrospectDatabase(db), executeSql: createExecuteSql(db) },
++    memory: new Memory(),
++  });
+diff --git a/src/mastra/index.ts b/src/mastra/index.ts
+index cfe868c..615f651 100644
+--- a/src/mastra/index.ts
++++ b/src/mastra/index.ts
+@@ -7,10 +7,10 @@ import {
+   MastraPlatformExporter,
+   SensitiveDataFilter,
+ } from '@mastra/observability';
+-import { sqlAgent } from './agents/sql-agent';
++import { createSqlAgent } from './agents/sql-agent';
+ 
+ export const mastra = new Mastra({
+-  agents: { sqlAgent },
++  agents: { sqlAgent: createSqlAgent() },
+   storage: new LibSQLStore({
+     id: 'mastra-storage',
+     url: 'file:./mastra.db',
+diff --git a/src/mastra/tools/execute-sql.ts b/src/mastra/tools/execute-sql.ts
+index 4ff9b09..3ad1a5b 100644
+--- a/src/mastra/tools/execute-sql.ts
++++ b/src/mastra/tools/execute-sql.ts
+@@ -1,9 +1,7 @@
+ import { createTool } from '@mastra/core/tools';
+-import { createClient } from '@libsql/client';
++import { createClient, type Client } from '@libsql/client';
+ import { z } from 'zod';
+ 
+-const db = createClient({ url: 'file:./data.db' });
+-
+ const BLOCKED_PATTERNS = [
+   /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|REPLACE)\b/i,
+   /\b(ATTACH|DETACH)\b/i,
+@@ -11,34 +9,35 @@ const BLOCKED_PATTERNS = [
+   /;.*\S/, // multiple statements
+ ];
+ 
+-export const executeSql = createTool({
+-  id: 'execute-sql',
+-  description: 'Executes a read-only SQL SELECT query against the local SQLite database and returns the results.',
+-  inputSchema: z.object({
+-    query: z.string().describe('The SQL SELECT query to execute'),
+-  }),
+-  outputSchema: z.object({
+-    rows: z.array(z.record(z.string(), z.unknown())).describe('Query result rows'),
+-    rowCount: z.number().describe('Number of rows returned'),
+-  }),
+-  execute: async ({ query }) => {
+-    const trimmed = query.trim().replace(/;$/, '');
++export const createExecuteSql = (db: Client = createClient({ url: 'file:./data.db' })) =>
++  createTool({
++    id: 'execute-sql',
++    description: 'Executes a read-only SQL SELECT query against the local SQLite database and returns the results.',
++    inputSchema: z.object({
++      query: z.string().describe('The SQL SELECT query to execute'),
++    }),
++    outputSchema: z.object({
++      rows: z.array(z.record(z.string(), z.unknown())).describe('Query result rows'),
++      rowCount: z.number().describe('Number of rows returned'),
++    }),
++    execute: async ({ query }) => {
++      const trimmed = query.trim().replace(/;$/, '');
+ 
+-    for (const pattern of BLOCKED_PATTERNS) {
+-      if (pattern.test(trimmed)) {
+-        throw new Error('Only SELECT queries are allowed.');
++      for (const pattern of BLOCKED_PATTERNS) {
++        if (pattern.test(trimmed)) {
++          throw new Error('Only SELECT queries are allowed.');
++        }
+       }
+-    }
+ 
+-    if (!/^\s*SELECT\b/i.test(trimmed)) {
+-      throw new Error('Query must start with SELECT.');
+-    }
++      if (!/^\s*SELECT\b/i.test(trimmed)) {
++        throw new Error('Query must start with SELECT.');
++      }
+ 
+-    const result = await db.execute(trimmed);
++      const result = await db.execute(trimmed);
+ 
+-    return {
+-      rows: result.rows as Record<string, unknown>[],
+-      rowCount: result.rows.length,
+-    };
+-  },
+-});
++      return {
++        rows: result.rows as Record<string, unknown>[],
++        rowCount: result.rows.length,
++      };
++    },
++  });
+diff --git a/src/mastra/tools/introspect-database.ts b/src/mastra/tools/introspect-database.ts
+index f867c16..0955114 100644
+--- a/src/mastra/tools/introspect-database.ts
++++ b/src/mastra/tools/introspect-database.ts
+@@ -1,54 +1,53 @@
+ import { createTool } from '@mastra/core/tools';
+-import { createClient } from '@libsql/client';
++import { createClient, type Client } from '@libsql/client';
+ import { z } from 'zod';
+ 
+-const db = createClient({ url: 'file:./data.db' });
+-
+-export const introspectDatabase = createTool({
+-  id: 'introspect-database',
+-  description:
+-    'Introspects the local SQLite database and returns a description of all tables, columns, foreign keys, and row counts.',
+-  inputSchema: z.object({}),
+-  outputSchema: z.object({
+-    schema: z.string().describe('Human-readable database schema description'),
+-  }),
+-  execute: async () => {
+-    const tables = await db.execute(
+-      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_litestream_%' ORDER BY name",
+-    );
+-
+-    const lines: string[] = ['# Database Schema', ''];
+-
+-    for (const table of tables.rows) {
+-      const tableName = table.name as string;
+-
+-      const columns = await db.execute(`PRAGMA table_info('${tableName}')`);
+-      const foreignKeys = await db.execute(`PRAGMA foreign_key_list('${tableName}')`);
+-      const countResult = await db.execute(`SELECT COUNT(*) as count FROM "${tableName}"`);
+-      const rowCount = countResult.rows[0].count;
+-
+-      lines.push(`## ${tableName} (${rowCount} rows)`);
+-      lines.push('');
+-      lines.push('| Column | Type | Nullable | PK |');
+-      lines.push('|--------|------|----------|----|');
+-
+-      for (const col of columns.rows) {
+-        const nullable = col.notnull ? 'NO' : 'YES';
+-        const pk = col.pk ? 'YES' : '';
+-        lines.push(`| ${col.name} | ${col.type || 'ANY'} | ${nullable} | ${pk} |`);
+-      }
+-
+-      if (foreignKeys.rows.length > 0) {
++export const createIntrospectDatabase = (db: Client = createClient({ url: 'file:./data.db' })) =>
++  createTool({
++    id: 'introspect-database',
++    description:
++      'Introspects the local SQLite database and returns a description of all tables, columns, foreign keys, and row counts.',
++    inputSchema: z.object({}),
++    outputSchema: z.object({
++      schema: z.string().describe('Human-readable database schema description'),
++    }),
++    execute: async () => {
++      const tables = await db.execute(
++        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_litestream_%' ORDER BY name",
++      );
++
++      const lines: string[] = ['# Database Schema', ''];
++
++      for (const table of tables.rows) {
++        const tableName = table.name as string;
++
++        const columns = await db.execute(`PRAGMA table_info('${tableName}')`);
++        const foreignKeys = await db.execute(`PRAGMA foreign_key_list('${tableName}')`);
++        const countResult = await db.execute(`SELECT COUNT(*) as count FROM "${tableName}"`);
++        const rowCount = countResult.rows[0].count;
++
++        lines.push(`## ${tableName} (${rowCount} rows)`);
+         lines.push('');
+-        lines.push('**Foreign Keys:**');
+-        for (const fk of foreignKeys.rows) {
+-          lines.push(`- ${fk.from} → ${fk.table}.${fk.to}`);
++        lines.push('| Column | Type | Nullable | PK |');
++        lines.push('|--------|------|----------|----|');
++
++        for (const col of columns.rows) {
++          const nullable = col.notnull ? 'NO' : 'YES';
++          const pk = col.pk ? 'YES' : '';
++          lines.push(`| ${col.name} | ${col.type || 'ANY'} | ${nullable} | ${pk} |`);
+         }
+-      }
+ 
+-      lines.push('');
+-    }
++        if (foreignKeys.rows.length > 0) {
++          lines.push('');
++          lines.push('**Foreign Keys:**');
++          for (const fk of foreignKeys.rows) {
++            lines.push(`- ${fk.from} → ${fk.table}.${fk.to}`);
++          }
++        }
++
++        lines.push('');
++      }
+ 
+-    return { schema: lines.join('\n') };
+-  },
+-});
++      return { schema: lines.join('\n') };
++    },
++  });

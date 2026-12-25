@@ -1,0 +1,62 @@
+diff --git a/.gitignore b/.gitignore
+index 777a373..f31642d 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -60,4 +60,7 @@ logs/
+ coverage.json
+ 
+ # Scratchpad files
+-scratchpads/*
+\ No newline at end of file
++scratchpads/*
++
++# Saved eval runs (inputs and replies)
++.evals/
+diff --git a/src/agent/agent.ts b/src/agent/agent.ts
+index 1510511..a3fdc3f 100644
+--- a/src/agent/agent.ts
++++ b/src/agent/agent.ts
+@@ -86,6 +86,9 @@ export class Agent {
+     if (!isCli) {
+       tools = tools.filter(t => !CLI_ONLY_TOOLS.has(t.name));
+     }
++    if (config.wrapTool) {
++      tools = tools.map(config.wrapTool);
++    }
+     // The concurrency map is a name→bool lookup; extra entries are harmless since
+     // toolMap only holds the (possibly filtered) tools above.
+     const concurrencyMap = getToolConcurrencyMap(model);
+diff --git a/src/agent/types.ts b/src/agent/types.ts
+index da439df..22e1289 100644
+--- a/src/agent/types.ts
++++ b/src/agent/types.ts
+@@ -1,3 +1,4 @@
++import type { StructuredToolInterface } from '@langchain/core/tools';
+ import type { GroupContext } from './prompts.js';
+ import type { MessageQueue } from '../utils/message-queue.js';
+ import type { Question, UserAnswers } from '../tools/ask-user-question/types.js';
+@@ -75,6 +76,11 @@ export interface AgentConfig {
+    * matching tools are bound. Used to give a delegated worker a focused toolset.
+    */
+   toolAllowlist?: string[];
++  /**
++   * Swap a tool before it is bound, such as for a stand-in without side effects
++   * in an eval. Default: every tool is used as registered.
++   */
++  wrapTool?: (tool: StructuredToolInterface) => StructuredToolInterface;
+   /**
+    * Use this exact system prompt instead of building one. When set, the soul,
+    * rules, and memory context are skipped entirely. Used by delegated workers
+diff --git a/src/model/llm.ts b/src/model/llm.ts
+index 14fb675..1c3898b 100644
+--- a/src/model/llm.ts
++++ b/src/model/llm.ts
+@@ -65,7 +65,7 @@ function getApiKey(envVar: string): string {
+ }
+ 
+ // Factories keyed by provider id — prefix routing is handled by resolveProvider()
+-const MODEL_FACTORIES: Record<string, ModelFactory> = {
++export const MODEL_FACTORIES: Record<string, ModelFactory> = {
+   anthropic: (name, opts) =>
+     new ChatAnthropic({
+       model: name,

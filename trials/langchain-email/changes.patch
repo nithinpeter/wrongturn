@@ -1,0 +1,65 @@
+diff --git a/.gitignore b/.gitignore
+index 27848a6..5820ca6 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -44,3 +44,6 @@ next-env.d.ts
+ 
+ # LangGraph API
+ .langgraph_api
++
++# wrongturn: saved eval runs hold inputs and replies
++.evals/
+diff --git a/src/email_assistant_hitl.ts b/src/email_assistant_hitl.ts
+index 2cddc2a..42dcc47 100644
+--- a/src/email_assistant_hitl.ts
++++ b/src/email_assistant_hitl.ts
+@@ -49,7 +49,9 @@ import {
+   interrupt,
+   Messages,
+   LangGraphRunnableConfig,
++  type BaseCheckpointSaver,
+ } from "@langchain/langgraph";
++import type { StructuredTool } from "@langchain/core/tools";
+ import { ToolCall } from "@langchain/core/messages/tool";
+ 
+ // Zod imports
+@@ -91,16 +93,26 @@ const hasToolCalls = (
+   );
+ };
+ 
++/** What a caller such as an eval may replace. Anything left out is what production uses. */
++export interface HitlEmailAssistantOptions {
++  llm?: Awaited<ReturnType<typeof initChatModel>>;
++  tools?: StructuredTool[];
++  /** Needed to resume after an interrupt. The LangGraph server supplies its own. */
++  checkpointer?: BaseCheckpointSaver;
++}
++
+ /**
+  * Initialize and export the HITL email assistant
+  */
+-export const initializeHitlEmailAssistant = async () => {
++export const initializeHitlEmailAssistant = async (
++  options: HitlEmailAssistantOptions = {},
++) => {
+   // Get tools
+-  const tools = getTools();
+-  const toolsByName = getToolsByName();
++  const tools = options.tools ?? getTools();
++  const toolsByName = getToolsByName(tools);
+ 
+   // Initialize the LLM
+-  const llm = await initChatModel("openai:gpt-4");
++  const llm = options.llm ?? (await initChatModel("openai:gpt-4"));
+ 
+   // Initialize the LLM instance for tool use
+   const llmWithTools = llm.bindTools(tools, { toolChoice: "required" });
+@@ -655,7 +667,7 @@ export const initializeHitlEmailAssistant = async () => {
+   console.log("Compiling HITL email assistant");
+ 
+   // Compile and return the email assistant
+-  return emailAssistantGraph.compile();
++  return emailAssistantGraph.compile({ checkpointer: options.checkpointer });
+ };
+ 
+ // Initialize and export HITL email assistant directly with a default checkpointer
