@@ -57,7 +57,10 @@ export function compareView(before: SavedRun, after: SavedRun): ComparisonView {
   };
 }
 
-const PAGE = readFileSync(new URL('../view/index.html', import.meta.url), 'utf8');
+const view = (file: string) => readFileSync(new URL(`../view/${file}`, import.meta.url), 'utf8');
+/** The name as painted by website/scripts/make-logo.mjs. It takes the colors of the page around it. */
+export const LOGO = view('logo.svg').trim();
+const PAGE = view('index.html').replace('<!-- logo -->', LOGO);
 /** The page's own script, by its content. Any other is refused. */
 const SCRIPT = createHash('sha256').update(PAGE.match(/<script>([\s\S]*)<\/script>/)![1]!).digest('base64');
 
