@@ -112,7 +112,7 @@ function summaryLines(result: EvalResult): string[] {
 }
 
 export function comparisonLines(name: string, comparison: Comparison): string[] {
-  const { before, after, changes, moves, newlyFailing, recovered, unscored, added, removed } = comparison;
+  const { before, after, changes, moves, gone, newlyFailing, recovered, unscored, added, removed } = comparison;
   const earlier = new Map(before.scorers.map((scorer) => [scorer.name, scorer.mean]));
   const later = new Set(after.scorers.map((scorer) => scorer.name));
   const lines = [`${name}, compared with the saved run (cases both have):`];
@@ -153,7 +153,9 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
       `  ${mark} ${change.caseId} / ${change.scorer}: ${percent(change.before)} → ${percent(change.after)}`
     );
   }
-  if (newlyFailing.length > 0) lines.push(`  ✗ now failing to run: ${newlyFailing.join(', ')}`);
+  if (gone.length > 0) lines.push(`  ✗ no longer run: ${gone.join(', ')}`);
+  const sometimes = newlyFailing.filter((caseId) => !gone.includes(caseId));
+  if (sometimes.length > 0) lines.push(`  ✗ failed to run at least once: ${sometimes.join(', ')}`);
   if (recovered.length > 0) lines.push(`  runs again: ${recovered.join(', ')}`);
   if (unscored.length > 0) {
     const pairs = unscored.map(({ caseId, scorer }) => `${caseId} / ${scorer}`);

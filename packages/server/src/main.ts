@@ -20,12 +20,22 @@ const list = (name: string) =>
     .map((part) => part.trim().toLowerCase())
     .filter(Boolean);
 
+function wholeNumber(name: string): number | undefined {
+  if (!process.env[name]) return undefined;
+  const value = Number(process.env[name]);
+  if (Number.isInteger(value) && value > 0) return value;
+  console.error(`${name} needs a whole number above 0`);
+  process.exit(1);
+}
+
 function ssoSettings(): SsoSettings | undefined {
   if (!process.env.OIDC_ISSUER) return undefined;
   return {
     issuer: process.env.OIDC_ISSUER,
     clientId: required('OIDC_CLIENT_ID', 'from the application you registered with your provider'),
     clientSecret: required('OIDC_CLIENT_SECRET', 'from the application you registered with your provider'),
+    scopes: list('OIDC_SCOPES'),
+    groupsClaim: process.env.OIDC_GROUPS_CLAIM || undefined,
     publicUrl: required('PUBLIC_URL', 'where people reach this server, such as https://evals.example.com').replace(/\/+$/, ''),
   };
 }
@@ -37,11 +47,7 @@ if (password !== undefined && password.length < MIN_PASSWORD) {
   process.exit(1);
 }
 
-const keepDays = process.env.KEEP_RUNS_DAYS ? Number(process.env.KEEP_RUNS_DAYS) : undefined;
-if (keepDays !== undefined && !(Number.isInteger(keepDays) && keepDays > 0)) {
-  console.error('KEEP_RUNS_DAYS needs a whole number of days above 0');
-  process.exit(1);
-}
+const keepDays = wholeNumber('KEEP_RUNS_DAYS');
 
 const pool = new pg.Pool({
   connectionString: required('DATABASE_URL', 'where Postgres is, such as postgres://user:password@host:5432/wrongturn'),
@@ -76,6 +82,8 @@ const server = await createApp({
   sso,
   admins: list('WRONGTURN_ADMINS'),
   domains: list('WRONGTURN_DOMAINS'),
+  proxies: wholeNumber('TRUSTED_PROXIES') ?? 0,
+  audit: (event) => console.log(JSON.stringify({ time: new Date().toISOString(), ...event })),
 }).catch((error: Error) => {
   console.error('Could not prepare the database:', error.message || error);
   process.exit(1);

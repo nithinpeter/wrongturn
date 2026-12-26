@@ -76,6 +76,12 @@ export interface Config {
   reporters?: Reporter[];
   /** Save every run to `.wrongturn/runs/`. Default true. The files hold inputs and replies. */
   save?: boolean;
+  /**
+   * Changes every text in a run: inputs, expectations, replies, calls and
+   * reasons. It runs after scoring and before the console, the saved file, the
+   * server and the reporters see it. Case ids are not changed.
+   */
+  redact?: (text: string) => string;
 }
 
 export function defineConfig(config: Config): Config {

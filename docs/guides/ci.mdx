@@ -46,7 +46,7 @@ A real model rarely passes every check, and a fixed share is hard to pick. Ask t
 wrongturn run --runs 5 --no-judge --compare evals/baseline.json --no-worse
 ```
 
-This exits 1 when a check fell by more than chance explains, when a case that ran no longer does, or when a check no longer scores. It looks at how much the repeats of each case differ among themselves, so one unlucky repeat does not block anyone. A case that passed at least three times out of three and now never passes always counts. Smaller drops are shown as "could be chance". Use 5 repeats or more: with one or two, hardly anything can be told from chance, and it says so.
+This exits 1 when a check fell by more than chance explains, when more runs throw than chance explains, when a case no longer runs at all, or when a check no longer scores. It looks at how much the repeats of each case differ among themselves, so one unlucky repeat, or one timeout of the provider, does not block anyone. A case that passed at least three times out of three and now never passes always counts. Smaller drops are shown as "could be chance". Use 5 repeats or more: with one or two, hardly anything can be told from chance, and it says so.
 
 The saved run can come from three places:
 
@@ -79,6 +79,7 @@ jobs:
     env:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       WRONGTURN_URL: ${{ secrets.WRONGTURN_URL }}
+      # Sends and reads runs.
       WRONGTURN_API_KEY: ${{ secrets.WRONGTURN_API_KEY }}
     steps:
       - uses: actions/checkout@v5
@@ -102,6 +103,8 @@ jobs:
           cat report.md >> "$GITHUB_STEP_SUMMARY"
           gh pr comment ${{ github.event.number }} --edit-last --create-if-none --body-file report.md
 ```
+
+**Can a pull request change what it is compared with?** With one key for everything it can: its job could send a run and call it `main`. If you do not trust every branch, make a second key with "Makes baselines", put it in a [GitHub environment](https://docs.github.com/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) that only `main` may use, and run the `push` part as its own job with that environment. From then on the server compares only with runs sent with that key.
 
 Without a server, use `--compare evals/baseline.json` and leave out the `push` part. The first pull request needs a run on `main` to exist: start one from your machine on that branch, or merge the workflow first.
 

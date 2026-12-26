@@ -35,6 +35,15 @@ export default defineConfig({
 });
 ```
 
+## Mastra, OpenAI Agents SDK and others
+
+There are recipes to copy for these, each with a driver and a scripted model. They are part of the skill that coding agents use, and read just as well by a person:
+
+- [Mastra](https://github.com/nithinpeter/wrongturn/blob/main/packages/core/skills/setup-evals/references/drivers.md#mastra)
+- [OpenAI Agents SDK](https://github.com/nithinpeter/wrongturn/blob/main/packages/core/skills/setup-evals/references/drivers.md#openai-agents-sdk)
+- [Claude Agent SDK](https://github.com/nithinpeter/wrongturn/blob/main/packages/core/skills/setup-evals/references/drivers.md#claude-agent-sdk)
+- [A provider's own client](https://github.com/nithinpeter/wrongturn/blob/main/packages/core/skills/setup-evals/references/drivers.md#a-providers-client), such as Anthropic's or OpenAI's
+
 ## Your own loop
 
 Here is one around a hand-written loop, where `callModel` is your provider's client:

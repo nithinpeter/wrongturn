@@ -12,6 +12,7 @@ import type { AgentTrace } from 'wrongturn';
 - `error` is set, and `output` is not, when a call threw or its input was rejected. **Find out how the harness reports a failed tool.** Many turn it into ordinary text such as `Error executing tool: ...`, and then the driver has to recognise that text.
 - `finishReason` is `'stop'` when the agent finished with a reply, and `'tool-calls'` when it ran out of steps. Map the provider's words to these.
 - `usage` is left out for a scripted model.
+- When the agent throws, throw its error on with what happened until then: `throw Object.assign(error, { trace })`. The run keeps its path.
 - `structuredClone` inputs, outputs and state that the run may still change.
 
 Record from what the SDK or the harness reports. Do not write a second loop: that is a copy of the harness.
@@ -260,6 +261,8 @@ export function scriptedModel(replies: Reply[], sent: unknown[] = []): MastraLan
   });
 }
 ```
+
+The mock comes without types. Under `strict`, add a file with `declare module '@mastra/core/test-utils/llm-mock';`.
 
 The model knows a tool by its key in the agent's `tools`, not by its `id`. Set `MASTRA_TELEMETRY_DISABLED=1`.
 

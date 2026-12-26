@@ -7,6 +7,10 @@ export interface SsoSettings {
   clientSecret: string;
   /** Where people reach this server, without a slash at the end. */
   publicUrl: string;
+  /** Asked for besides `openid email`, such as `groups` with Okta. */
+  scopes?: string[];
+  /** The claim that lists someone's groups. Without it, groups are not read. */
+  groupsClaim?: string;
   /** Only for tests: allows an issuer without HTTPS. */
   insecure?: boolean;
 }
@@ -54,7 +58,7 @@ export class Sso {
     };
     const url = oidc.buildAuthorizationUrl(await this.#configuration(), {
       redirect_uri: this.callback,
-      scope: 'openid email',
+      scope: ['openid', 'email', ...(this.#settings.scopes ?? [])].join(' '),
       state: attempt.state,
       nonce: attempt.nonce,
       code_challenge: await oidc.calculatePKCECodeChallenge(attempt.verifier),
@@ -63,8 +67,8 @@ export class Sso {
     return { url: url.href, attempt };
   }
 
-  /** The email address of who signed in. Throws when anything about the answer is off. */
-  async finish(query: string, { state, nonce, verifier }: Attempt): Promise<string> {
+  /** Who signed in. Throws when anything about the answer is off. */
+  async finish(query: string, { state, nonce, verifier }: Attempt): Promise<{ email: string; groups: string[] }> {
     const tokens = await oidc.authorizationCodeGrant(await this.#configuration(), new URL(`${this.callback}${query}`), {
       expectedState: state,
       expectedNonce: nonce,
@@ -75,6 +79,8 @@ export class Sso {
     const [email, verified] = [claims?.email, claims?.email_verified];
     if (typeof email !== 'string' || !email.includes('@')) throw new Error('The provider sent no email address');
     if (verified === false) throw new Error('The email address is not verified with the provider');
-    return email.toLowerCase();
+    const { groupsClaim } = this.#settings;
+    const groups = groupsClaim ? claims?.[groupsClaim] : undefined;
+    return { email: email.toLowerCase(), groups: Array.isArray(groups) ? groups.filter((group) => typeof group === 'string') : [] };
   }
 }

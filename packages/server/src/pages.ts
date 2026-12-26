@@ -1,5 +1,5 @@
 /** The pages around the viewer: signing in, projects and their settings. */
-import type { Activity, ApiKey, Member, Project } from './db.js';
+import type { Activity, ApiKey, Member, Project, Session } from './db.js';
 
 class Html {
   constructor(readonly text: string) {}
@@ -42,10 +42,11 @@ code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .8
 pre { background: var(--raised); border-radius: 4px; padding: .8rem; overflow-x: auto; user-select: all; }
 form.row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin: 1rem 0; }
 label { display: grid; gap: .25rem; font-weight: 600; }
-input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--field); border-radius: 4px; padding: .5rem .7rem; width: 20rem; max-width: 100%; }
+input, select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--field); border-radius: 4px; padding: .5rem .7rem; width: 20rem; max-width: 100%; }
 button { font: inherit; color: var(--paper); background: var(--ink); border: 1px solid var(--ink); border-radius: 4px; padding: .5rem 1rem; cursor: pointer; }
 a.button { display: inline-block; color: var(--paper); background: var(--ink); border-radius: 4px; padding: .5rem 1rem; text-decoration: none; }
 label.check { display: flex; gap: .5rem; align-items: center; font-weight: 400; align-self: flex-end; padding-bottom: .55rem; }
+label select { width: auto; }
 label.check input { width: 1.1rem; height: 1.1rem; }
 button.quiet { color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: .2em; }
 button.danger { background: var(--wrong); border-color: var(--wrong); }
@@ -124,20 +125,20 @@ WRONGTURN_API_KEY=${created.key}</pre>
 <p>Every <code>wrongturn run</code> is then sent here too, with its inputs and replies.</p>`;
 
   const list = html`<div class="scroll"><table>
-<thead><tr><th>Name</th><th>Starts with</th><th>Can</th><th>Created</th><th>Last used</th><th></th></tr></thead>
-<tbody>${keys.map((key) => html`<tr><td>${key.name}</td><td><code>${key.prefix}</code></td><td>${key.canRead ? 'send and read' : 'send'}</td><td>${day(key.createdAt)}</td><td>${day(key.lastUsedAt)}</td>
+<thead><tr><th>Name</th><th>Starts with</th><th>Can</th><th>Created</th><th>Expires</th><th>Last used</th><th></th></tr></thead>
+<tbody>${keys.map((key) => html`<tr><td>${key.name}</td><td><code>${key.prefix}</code></td><td>${['send', key.canRead && 'read', key.makesBaselines && 'make baselines'].filter(Boolean).join(', ')}</td><td>${day(key.createdAt)}</td><td>${day(key.expiresAt)}</td><td>${day(key.lastUsedAt)}</td>
 <td><form method="post" action="/p/${project}/keys/${key.id}/delete"><button class="quiet" aria-label="Revoke ${key.name}">Revoke</button></form></td></tr>`)}</tbody>
 </table></div>`;
 
   const people = html`<h2>Members</h2>
-<p>Only members and admins see this project. <code>@acme.com</code> lets in everyone with an address there. Managers can change these settings.</p>
+<p>Only members and admins see this project. <code>@acme.com</code> lets in everyone with an address there. <code>group:evals</code> lets in a group of your provider. Managers can change these settings.</p>
 ${members.length > 0 && html`<div class="scroll"><table>
 <thead><tr><th>Address</th><th>Can</th><th></th></tr></thead>
-<tbody>${members.map(({ email, manages }) => html`<tr><td>${email}</td><td>${manages ? 'manage' : 'view'}</td>
-<td><form method="post" action="/p/${project}/members/remove"><input type="hidden" name="email" value="${email}"><button class="quiet" aria-label="Remove ${email}">Remove</button></form></td></tr>`)}</tbody>
+<tbody>${members.map(({ name, manages }) => html`<tr><td>${name}</td><td>${manages ? 'manage' : 'view'}</td>
+<td><form method="post" action="/p/${project}/members/remove"><input type="hidden" name="name" value="${name}"><button class="quiet" aria-label="Remove ${name}">Remove</button></form></td></tr>`)}</tbody>
 </table></div>`}
 <form class="row" method="post" action="/p/${project}/members">
-<label>Address <input name="email" placeholder="maya@acme.com" pattern="[^@\\s]*@[^@\\s]+" maxlength="200" title="An email address, or @company.com" autocapitalize="none" required></label>
+<label>Address <input name="name" placeholder="maya@acme.com" maxlength="200" autocapitalize="none" required></label>
 <label class="check"><input type="checkbox" name="manages"> Can manage</label>
 <button>Add member</button>
 </form>`;
@@ -147,10 +148,13 @@ ${problem(error)}
 ${shown}
 <h2>API keys</h2>
 <p>A key can send runs to this project. CI also needs to read them, to compare a pull request with <code>server:main</code>.</p>
+<p>As soon as one key makes baselines, only runs sent with such a key are compared with. Give it to the job on your main branch and to nothing else, so that a pull request cannot send the run it is compared with.</p>
 ${keys.length > 0 && list}
 <form class="row" method="post" action="/p/${project}/keys">
 <label>Name <input name="name" placeholder="CI" maxlength="60" required></label>
-<label class="check"><input type="checkbox" name="read"> Can also read runs</label>
+<label class="check"><input type="checkbox" name="read"> Can read runs</label>
+<label class="check"><input type="checkbox" name="baselines"> Makes baselines</label>
+<label>Expires <select name="days"><option value="">never</option><option value="90">in 90 days</option><option value="365">in a year</option></select></label>
 <button>Create key</button>
 </form>
 ${sso && people}
@@ -171,11 +175,19 @@ export function messagePage(title: string, text: string): string {
   return page(`${title} · wrongturn`, undefined, html`<h1>${title}</h1><p>${text}</p><p><a href="/">All projects</a></p>`);
 }
 
-export function activityPage(activity: Activity[]): string {
+export function activityPage(activity: Activity[], sessions: Session[]): string {
+  const minute = (at: Date) => at.toISOString().slice(0, 16).replace('T', ' ');
   return page('Activity · wrongturn', html``, html`<h1>Activity</h1>
-<p>The latest ${activity.length} changes and sign-ins. Times are in UTC.</p>
+<h2>Signed in now</h2>
+<div class="scroll"><table>
+<thead><tr><th>Who</th><th>Since</th><th>Until</th><th></th></tr></thead>
+<tbody>${sessions.map(({ id, who, createdAt, expiresAt }) => html`<tr><td>${who}</td><td>${minute(createdAt)}</td><td>${minute(expiresAt)}</td>
+<td><form method="post" action="/sessions/${id}/end"><button class="quiet" aria-label="Sign out ${who} everywhere">Sign out everywhere</button></form></td></tr>`)}</tbody>
+</table></div>
+<h2>What happened</h2>
+<p>The latest ${activity.length} changes and sign-ins. Times are in UTC. The log of the server has them all, and who read which run.</p>
 <div class="scroll"><table>
 <thead><tr><th>When</th><th>Who</th><th>Project</th><th>What</th></tr></thead>
-<tbody>${activity.map(({ at, who, project, what }) => html`<tr><td>${at.toISOString().slice(0, 16).replace('T', ' ')}</td><td>${who}</td><td>${project}</td><td>${what}</td></tr>`)}</tbody>
+<tbody>${activity.map(({ at, who, project, what }) => html`<tr><td>${minute(at)}</td><td>${who}</td><td>${project}</td><td>${what}</td></tr>`)}</tbody>
 </table></div>`);
 }

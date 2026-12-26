@@ -1,13 +1,10 @@
-/** Sessions and the shared password for people, and API keys for sending and reading runs. */
+/** The password, who is signed in, and API keys. */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** With the password. Changing it ends them all. */
-const PASSWORD_SESSION_MS = 30 * DAY_MS;
-/** With a company account. Short, so that someone who leaves the company is out within the day. */
-const SSO_SESSION_MS = DAY_MS / 2;
 const MAX_FAILURES = 20;
 const FAILURE_WINDOW_MS = 60_000;
+/** Addresses remembered at once, so that a flood of them does not fill the memory. */
+const MAX_ADDRESSES = 10_000;
 
 export function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex');
@@ -22,57 +19,66 @@ export function newApiKey(): string {
   return `wt_${randomBytes(32).toString('base64url')}`;
 }
 
-/** Who is signed in. The password makes an admin without a name. */
+/** Who is signed in. */
 export interface Person {
-  email?: string;
+  /** An address, or `admin password`. For the activity. */
+  who: string;
+  /** What a member entry may call them: `maya@acme.com`, `@acme.com`, `group:evals`. None with the password. */
+  names: string[];
+  /** Signed in with the password, which makes an admin. */
+  byPassword: boolean;
 }
 
-export class Sessions {
+export const BY_PASSWORD: Person = { who: 'admin password', names: [], byPassword: true };
+
+export function personOf(email: string, groups: string[]): Person {
+  const domain = email.slice(email.lastIndexOf('@'));
+  return { who: email, names: [email, domain, ...groups.map((group) => `group:${group.toLowerCase()}`)], byPassword: false };
+}
+
+export class Password {
   readonly #password: string | undefined;
-  readonly #key: Buffer;
-  #failures: number[] = [];
+  readonly #failures = new Map<string, number[]>();
 
-  /** `secret` is random and kept in the database. The password is mixed in, so changing it signs everyone out. */
-  constructor(password: string | undefined, secret: string) {
+  constructor(password: string | undefined) {
     this.#password = password;
-    this.#key = createHmac('sha256', secret).update(password ?? '').digest();
   }
 
-  /** Too many wrong passwords lately, from anyone: behind a proxy, addresses cannot be trusted. */
-  blocked(now = Date.now()): boolean {
-    this.#failures = this.#failures.filter((at) => now - at < FAILURE_WINDOW_MS);
-    return this.#failures.length >= MAX_FAILURES;
-  }
+  /** Counted per address, so that nobody can lock out the others by guessing. */
+  try(password: string, address: string, now = Date.now()): 'right' | 'wrong' | 'too many' {
+    const recent = (this.#failures.get(address) ?? []).filter((at) => now - at < FAILURE_WINDOW_MS);
+    if (recent.length >= MAX_FAILURES) return 'too many';
+    if (this.#password !== undefined && same(password, this.#password)) return 'right';
 
-  accepts(password: string): boolean {
-    const right = this.#password !== undefined && same(password, this.#password);
-    if (!right) this.#failures.push(Date.now());
-    return right;
+    this.#failures.delete(address);
+    this.#failures.set(address, [...recent, now]);
+    // The one that failed longest ago comes first.
+    if (this.#failures.size > MAX_ADDRESSES) this.#failures.delete(this.#failures.keys().next().value!);
+    return 'wrong';
+  }
+}
+
+/** Keeps a value in the browser so that it cannot be changed there. */
+export class Seal {
+  readonly #secret: string;
+
+  constructor(secret: string) {
+    this.#secret = secret;
   }
 
   #sign(text: string): string {
-    return createHmac('sha256', this.#key).update(text).digest('base64url');
+    return createHmac('sha256', this.#secret).update(text).digest('base64url');
   }
 
-  /** `value` in a form that a browser can keep and cannot change. `purpose` keeps one kind from passing as another. */
-  seal(purpose: string, value: unknown, forMs: number, now = Date.now()): string {
+  close(value: unknown, forMs: number, now = Date.now()): string {
     const text = Buffer.from(JSON.stringify({ value, expires: now + forMs })).toString('base64url');
-    return `${text}.${this.#sign(`${purpose}.${text}`)}`;
+    return `${text}.${this.#sign(text)}`;
   }
 
-  open<T>(purpose: string, sealed: string | undefined, now = Date.now()): T | undefined {
+  open<T>(sealed: string | undefined, now = Date.now()): T | undefined {
     const [text, signature] = sealed?.split('.') ?? [];
-    if (!text || !signature || !same(signature, this.#sign(`${purpose}.${text}`))) return undefined;
+    if (!text || !signature || !same(signature, this.#sign(text))) return undefined;
     const { value, expires } = JSON.parse(Buffer.from(text, 'base64url').toString('utf8')) as { value: T; expires: number };
     return expires > now ? value : undefined;
-  }
-
-  create(person: Person): { token: string; maxAge: number } {
-    const lasts = person.email ? SSO_SESSION_MS : PASSWORD_SESSION_MS;
-    return { token: this.seal('session', person, lasts), maxAge: lasts / 1000 };
-  }
-
-  person(token: string | undefined): Person | undefined {
-    return this.open<Person>('session', token);
   }
 }

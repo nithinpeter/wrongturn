@@ -14,6 +14,7 @@ import { z } from 'zod/v4';
 
 import { fail, pass } from './define.js';
 import { messageOf } from './message-of.js';
+import { withTrace } from './trace.js';
 import type { AgentTrace, Judge, TokenUsage, ToolCall } from './types.js';
 
 /** What `runtimeContext` may be. */
@@ -178,10 +179,10 @@ async function record(
     const result = await Promise.race([loop, timeout]);
     return { ...trace, text: result.text };
   } catch (error) {
-    if (request.timeout === undefined || !isTimeout(error)) throw error;
-
     // Copies: the abandoned loop may still be writing to the originals.
     const toolCalls = [...trace.toolCalls, ...currentCalls.values()].map((call) => ({ ...call }));
+    if (request.timeout === undefined || !isTimeout(error)) throw withTrace(error, { ...trace, toolCalls });
+
     for (const call of toolCalls.slice(trace.toolCalls.length)) {
       if (!('output' in call)) call.error ??= 'still running when the run timed out';
     }

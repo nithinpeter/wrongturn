@@ -86,7 +86,6 @@ it('takes runs from the CLI and shows them to someone signed in', async () => {
   expect(await sendRun({ url: origin, key }, JSON.stringify(runNamed('run-1', 1, odd)))).toBe(`${origin}/p/support/run/run-1`);
   const shared = await fetch(`${origin}/p/support/run/run-1`, { headers: session, redirect: 'manual' });
   expect(shared.headers.get('location')).toBe('/p/support/#/run/run-1');
-  await sendRun({ url: origin, key }, JSON.stringify(runNamed('run-2', 1)));
   await sendRun({ url: origin, key }, JSON.stringify(runNamed('run-2', 0)));
 
   const get = async (path: string) => (await fetch(`${origin}/p/support/api/${path}`, { headers: session })).json();
@@ -152,8 +151,8 @@ it('refuses what is not a run, and says why', async () => {
   const { key } = await projectWithKey('strict');
   const send = (run: unknown) => sendRun({ url: origin, key }, JSON.stringify(run));
   await expect(send({ version: 99, results: [] })).rejects.toThrow('format this server reads');
-  await expect(send({ ...runNamed('run-1', 1), id: '../x' })).rejects.toThrow('no valid id');
-  await expect(send({ ...runNamed('run-1', 1), results: [{}] })).rejects.toThrow('incomplete');
+  await expect(send({ ...runNamed('run-1', 1), id: '../x' })).rejects.toThrow('shape: id');
+  await expect(send({ ...runNamed('run-1', 1), results: [{}] })).rejects.toThrow('results.0.name');
 });
 
 it('deletes a project only when its name is typed', async () => {
@@ -199,6 +198,8 @@ it('deletes one run, and runs that are too old', async () => {
     return (body as { runs: { id: string }[] }).runs.map(({ id }) => id);
   };
   expect(await ids()).toEqual(['run-3', 'run-2']);
+  // By when they arrived, whatever a run says of itself.
+  await db.query(`UPDATE runs SET received_at = now() - interval '31 days' WHERE id = 'run-2'`);
   await new Store(db).deleteOlderThan(30);
   expect(await ids()).toEqual(['run-3']);
 });
@@ -206,7 +207,7 @@ it('deletes one run, and runs that are too old', async () => {
 /** A provider that signs in whoever `email` says, as a real one would after its own login page. */
 async function provider() {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const state = { email: '', verified: true, nonce: '', wrongNonce: false };
+  const state = { groups: [] as string[], email: '', verified: true, nonce: '', wrongNonce: false };
   const idp = createServer((request, response) => {
     const issuer = `http://${request.headers.host}`;
     const json = (body: unknown) => response.setHeader('content-type', 'application/json').end(JSON.stringify(body));
@@ -215,7 +216,7 @@ async function provider() {
     }
     if (request.url === '/jwks') return json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k', alg: 'RS256', use: 'sig' }] });
     const now = Math.floor(Date.now() / 1000);
-    const claims = { iss: issuer, aud: 'client', sub: 'x', iat: now, exp: now + 60, nonce: state.wrongNonce ? 'other' : state.nonce, email: state.email, email_verified: state.verified };
+    const claims = { iss: issuer, aud: 'client', sub: 'x', iat: now, exp: now + 60, nonce: state.wrongNonce ? 'other' : state.nonce, groups: state.groups, email: state.email, email_verified: state.verified };
     const body = [{ alg: 'RS256', kid: 'k' }, claims].map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.');
     json({ access_token: 'a', token_type: 'bearer', id_token: `${body}.${sign('sha256', Buffer.from(body), privateKey).toString('base64url')}` });
   });
@@ -225,7 +226,7 @@ async function provider() {
 
 it('signs people in with a company account, and shows each only their projects', async () => {
   const { idp, state, issuer } = await provider();
-  const sso = { issuer, clientId: 'client', clientSecret: 'secret', publicUrl: 'http://evals.test', insecure: true };
+  const sso = { issuer, clientId: 'client', clientSecret: 'secret', publicUrl: 'http://evals.test', groupsClaim: 'groups', insecure: true };
   const [app, url] = await start(undefined, { sso, admins: ['boss@acme.com'], domains: ['acme.com'], password: undefined });
 
   async function comeBack(email: string, next = ''): Promise<Response> {
@@ -254,11 +255,11 @@ it('signs people in with a company account, and shows each only their projects',
   expect(await statusOf('/p/mayas/api/runs', theo)).toBe(404);
   expect(await statusOf('/activity', theo)).toBe(404);
 
-  await send('/p/mayas/members', { email: 'theo@acme.com' }, maya);
+  await send('/p/mayas/members', { name: 'theo@acme.com' }, maya);
   expect(await statusOf('/p/mayas/', theo)).toBe(200);
   expect(await statusOf('/p/mayas/settings', theo)).toBe(403);
   expect((await send('/p/mayas/keys', { name: 'x' }, theo)).status).toBe(403);
-  await send('/p/mayas/members/remove', { email: 'theo@acme.com' }, maya);
+  await send('/p/mayas/members/remove', { name: 'theo@acme.com' }, maya);
   expect(await statusOf('/p/mayas/', theo)).toBe(404);
 
   const boss = await sessionOf('boss@acme.com');
@@ -267,9 +268,15 @@ it('signs people in with a company account, and shows each only their projects',
   expect(activity).toContain('let theo@acme.com view');
 
   expect((await comeBack('eve@evil.example')).status).toBe(403);
-  await send('/p/mayas/members', { email: '@partner.example' }, maya);
+  await send('/p/mayas/members', { name: '@partner.example' }, maya);
   expect((await comeBack('ana@partner.example', '/p/mayas/run/run-1')).headers.get('location')).toBe('/p/mayas/run/run-1');
   expect((await send('/projects', { name: 'anas' }, await sessionOf('ana@partner.example'))).status).toBe(403);
+
+  await send('/p/mayas/members', { name: 'group:Evals Team' }, maya);
+  state.groups = ['evals team'];
+  expect(await statusOf('/p/mayas/', await sessionOf('ola@outside.example'))).toBe(200);
+  state.groups = [];
+  expect((await comeBack('ola@outside.example')).status).toBe(403);
 
   state.verified = false;
   expect((await comeBack('boss@acme.com')).status).toBe(401);
@@ -280,4 +287,76 @@ it('signs people in with a company account, and shows each only their projects',
   expect((await send('/login', { password: '' }, {})).status).toBe(401);
   app.close();
   idp.close();
+});
+
+it('never changes a run that is there, and says so', async () => {
+  const { key } = await projectWithKey('fixed');
+  const to = { url: origin, key };
+  await sendRun(to, JSON.stringify(runNamed('run-1', 1)));
+  await sendRun(to, JSON.stringify(runNamed('run-1', 1)));
+  await expect(sendRun(to, JSON.stringify(runNamed('run-1', 0)))).rejects.toThrow('cannot be changed');
+});
+
+it('compares only with runs of a key that makes baselines, once there is one', async () => {
+  const { key, session } = await projectWithKey('guarded');
+  const on = (id: string): string => JSON.stringify({ ...runNamed(id, 1), git: { branch: 'main', commit: 'abc', dirty: false } });
+  const make = async (form: Record<string, string>) =>
+    (await (await post('/p/guarded/keys', { name: 'k', ...form }, session)).text()).match(/WRONGTURN_API_KEY=(\S+?)</)![1]!;
+  const reader = { url: origin, key: await make({ read: 'on' }) };
+  const want = { branch: 'main', evals: ['shop'], model: 'production' };
+
+  await sendRun({ url: origin, key }, on('run-1'));
+  expect(await fetchBaseline(reader, want)).toMatchObject({ id: 'run-1' });
+  const maker = await make({ baselines: 'on' });
+  await expect(fetchBaseline(reader, want)).rejects.toThrow('no run of shop');
+  await sendRun({ url: origin, key: maker }, on('run-2'));
+  await sendRun({ url: origin, key }, on('run-3'));
+  expect(await fetchBaseline(reader, want)).toMatchObject({ id: 'run-2' });
+});
+
+it('refuses a run the page could not show, or from the future', async () => {
+  const { key } = await projectWithKey('strict');
+  const good = runNamed('run-1', 1);
+  const bad: [object, string][] = [
+    [{ args: 5 }, 'args'],
+    [{ git: { branch: 'main', dirty: false } }, 'git.commit'],
+    [{ git: { branch: 'a\u0000b', commit: 'abc', dirty: false } }, 'git.branch'],
+    [{ startedAt: '2099-01-01T00:00:00.000Z' }, 'clock'],
+    [{ startedAt: '+275760-01-01T00:00:00.000Z' }, 'startedAt'],
+    [{ results: [{ ...good.results[0], cases: [{ id: 'a', runs: [{ scores: 'x' }] }] }] }, 'results.0.cases.0'],
+    [{ results: [good.results[0], good.results[0]] }, 'same name'],
+    [{ results: Array.from({ length: 200 }, (_, index) => ({ ...good.results[0], name: `${index}`.padStart(200, 'x'), model: 'm'.repeat(200) })) }, 'too many'],
+  ];
+  for (const [change, says] of bad) {
+    await expect(sendRun({ url: origin, key }, JSON.stringify({ ...good, ...change }))).rejects.toThrow(says);
+  }
+  await sendRun({ url: origin, key }, JSON.stringify(good));
+});
+
+it('ends a session at sign-out, for one person everywhere, and when the password changes', async () => {
+  const [mine, other] = [await signIn(), await signIn()];
+  const status = async (headers: Record<string, string>, at = origin) => (await fetch(`${at}/`, { headers, redirect: 'manual' })).status;
+  await post('/logout', {}, mine);
+  expect([await status(mine), await status(other)]).toEqual([303, 200]);
+
+  const [changed, url] = await start('another password');
+  expect(await status(other, url)).toBe(303);
+  changed.close();
+
+  const page = await (await fetch(`${origin}/activity`, { headers: other })).text();
+  await post(page.match(/\/sessions\/\d+\/end/)![0], {}, other);
+  expect(await status(other)).toBe(303);
+});
+
+it('limits wrong passwords per address, also when they come at once', async () => {
+  const events: string[] = [];
+  const [guarded, url] = await start(PASSWORD, { proxies: 1, audit: ({ what, address }) => events.push(`${address} ${what}`) });
+  const guess = (password: string, from: string) =>
+    fetch(`${url}/login`, { method: 'POST', body: new URLSearchParams({ password }), headers: { origin: url, 'x-forwarded-for': `6.6.6.6, ${from}` }, redirect: 'manual' });
+  const answers = (await Promise.all(Array.from({ length: 60 }, () => guess('wrong', '1.1.1.1')))).map(({ status }) => status);
+  expect(answers.filter((status) => status === 401)).toHaveLength(20);
+  expect((await guess(PASSWORD, '1.1.1.1')).status).toBe(429);
+  expect((await guess(PASSWORD, '2.2.2.2')).status).toBe(303);
+  expect(events).toContain('2.2.2.2 signed in');
+  guarded.close();
 });

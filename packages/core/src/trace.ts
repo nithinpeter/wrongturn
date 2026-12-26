@@ -11,6 +11,16 @@ export function isAgentTrace(value: unknown): value is AgentTrace {
   );
 }
 
+/** `error`, carrying what the agent did before it threw. The runner keeps that with the failed run. */
+export function withTrace(error: unknown, trace: AgentTrace): unknown {
+  try {
+    if (error instanceof Error && !('trace' in error)) Object.defineProperty(error, 'trace', { value: trace, configurable: true });
+  } catch {
+    // A frozen error is still the error.
+  }
+  return error;
+}
+
 /** Tool calls in order, with each graph node in front of the calls made after it started. */
 function pathOf({ toolCalls, nodes = [] }: AgentTrace): PathStop[] {
   const nodesAt = (index: number) =>

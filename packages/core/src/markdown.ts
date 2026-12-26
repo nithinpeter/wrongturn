@@ -58,7 +58,15 @@ function comparedLines({ result, comparison }: Required<ReportedEval>): string[]
   const better = comparison.moves.filter((move) => move.real && move.after > move.before);
   const lines: string[] = [];
 
-  if (comparison.newlyFailing.length > 0) lines.push(`**No longer run:** ${comparison.newlyFailing.map(plain).join(', ')}`, '');
+  const { gone, newlyFailing } = comparison;
+  const sometimes = newlyFailing.filter((caseId) => !gone.includes(caseId));
+  const failedRun = (caseId: string) => {
+    const runs = caseOf.get(caseId)!.runs;
+    const errors = runs.flatMap(({ error }) => error ?? []);
+    return `- **${plain(caseId)}**: ${errors.length} of ${runs.length} runs failed. ${quoted(errors[0] ?? '')}`;
+  };
+  if (gone.length > 0) lines.push('**No longer run**', '', ...capped(gone.map(failedRun)), '');
+  if (sometimes.length > 0) lines.push('**Failed to run at least once**', '', ...capped(sometimes.map(failedRun)), '');
   if (worse.length > 0) lines.push('**Got worse**', '', ...capped(worse), '');
   if (better.length > 0) {
     lines.push('**Got better**', '', ...better.map(({ scorer, before, after }) => `- ${plain(scorer)}: ${percent(before)} → ${percent(after)}`), '');

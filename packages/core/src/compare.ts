@@ -31,6 +31,10 @@ export interface Comparison {
   /** Over the cases both runs have. */
   before: Summary;
   after: Summary;
+  /** The share of runs that did not throw. */
+  ran: Omit<Move, 'scorer' | 'kind'>;
+  /** Cases that ran at least half of the time, and now never do. */
+  gone: string[];
   /** Cases that failed to run in one of the two and not in the other. */
   newlyFailing: string[];
   recovered: string[];
@@ -42,6 +46,11 @@ export interface Comparison {
 
 function failed(result: CaseResult): boolean {
   return result.runs.some((run) => run.error !== undefined);
+}
+
+/** 1 for each run that finished, 0 for each that threw. */
+function finished(result: CaseResult): number[] {
+  return result.runs.map((run) => (run.error === undefined ? 1 : 0));
 }
 
 /** What moved between two runs of the same eval. Cases only one of them has are listed, not scored. */
@@ -59,18 +68,24 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
     changes: [],
     before: summarise(before.cases.filter((result) => laterIds.has(result.id))),
     after: summarise(shared),
+    ran: { before: 1, after: 1, real: false },
+    gone: [],
     newlyFailing: [],
     recovered: [],
     unscored: [],
     added: after.cases.filter((result) => !earlierById.has(result.id)).map(({ id }) => id),
     removed: before.cases.filter((result) => !laterIds.has(result.id)).map(({ id }) => id),
   };
+  const ran: Pair[] = [];
   const stillScoring = new Set(comparison.after.scorers.map((scorer) => scorer.name));
 
   for (const result of shared) {
     const earlier = earlierById.get(result.id)!;
     const caseId = result.id;
 
+    const pair = { before: finished(earlier), after: finished(result) };
+    ran.push(pair);
+    if (mean(pair.before) >= 0.5 && mean(pair.after) === 0) comparison.gone.push(caseId);
     if (failed(result) && !failed(earlier)) comparison.newlyFailing.push(caseId);
     if (!failed(result) && failed(earlier)) comparison.recovered.push(caseId);
 
@@ -94,6 +109,10 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
     const [was, is] = [scored.flatMap((pair) => pair.before), scored.flatMap((pair) => pair.after)].map(mean);
     comparison.moves.push({ scorer, kind, before: was!, after: is!, real: isReal(scored) });
   }
+  if (ran.length > 0) {
+    const [was, is] = [ran.flatMap(({ before: runs }) => runs), ran.flatMap(({ after: runs }) => runs)].map(mean);
+    comparison.ran = { before: was!, after: is!, real: isReal(ran) };
+  }
   comparison.canTell = [...pairs.values()].some(({ kind, pairs: scored }) => kind === 'check' && canTell(scored));
 
   comparison.changes.sort((a, b) => a.after - a.before - (b.after - b.before));
@@ -103,13 +122,17 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
 /**
  * Why `after` is worse than `before`, or an empty list. For agents that never
  * pass every check: it asks only for no more trouble than the saved run had.
- * Drops that chance explains do not count, and neither do judges.
+ * Drops that chance explains do not count, and neither do judges. A provider
+ * that times out once is chance too; a case that never finishes is not.
  */
-export function regressions(name: string, { moves, before, after, newlyFailing }: Comparison): string[] {
+export function regressions(name: string, { moves, before, after, ran, gone }: Comparison): string[] {
   const now = new Set(after.scorers.map((scorer) => scorer.name));
   const checks = before.scorers.filter(({ kind }) => kind === 'check');
   return [
-    ...newlyFailing.map((caseId) => `${name} / ${caseId}: ran before, and does not now`),
+    ...gone.map((caseId) => `${name} / ${caseId}: ran before, and does not now`),
+    ...(gone.length === 0 && ran.real && ran.after < ran.before
+      ? [`${name}: ${percent(ran.before)} of the runs finished, and now ${percent(ran.after)}`]
+      : []),
     ...(checks.length === 0 ? [`${name}: no check to compare`] : []),
     ...checks.filter((scorer) => !now.has(scorer.name)).map((scorer) => `${name} / ${scorer.name}: scored before, and does not now`),
     ...moves

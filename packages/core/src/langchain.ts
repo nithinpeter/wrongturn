@@ -8,6 +8,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec';
 
 import { fail, pass } from './define.js';
 import { messageOf } from './message-of.js';
+import { withTrace } from './trace.js';
 import type { AgentTrace, GraphNode, Judge, TokenUsage, ToolCall } from './types.js';
 
 interface Message {
@@ -230,7 +231,7 @@ export async function recordRun<Result>(
   } catch (error) {
     // LangGraph throws at its step limit. That is a way for an agent to go wrong, not for the eval.
     if (error instanceof Error && error.name === 'GraphRecursionError') return { ...trace(false), finishReason: 'tool-calls' };
-    throw error;
+    throw withTrace(error, trace(false));
   } finally {
     clearTimeout(timer);
   }

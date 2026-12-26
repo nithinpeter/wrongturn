@@ -21,10 +21,13 @@ services:
       OIDC_ISSUER:
       OIDC_CLIENT_ID:
       OIDC_CLIENT_SECRET:
+      OIDC_SCOPES:
+      OIDC_GROUPS_CLAIM:
       PUBLIC_URL:
       WRONGTURN_ADMINS:
       WRONGTURN_DOMAINS:
       KEEP_RUNS_DAYS:
+      TRUSTED_PROXIES:
       DATABASE_URL: postgres://wrongturn:${POSTGRES_PASSWORD:?set it in .env}@db:5432/wrongturn
 
   db:

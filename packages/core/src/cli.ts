@@ -187,7 +187,7 @@ async function run(args: string[]): Promise<number> {
 
     const result = await runEval(
       { ...spec, cases },
-      { runs, modelId: flags.model, judge, reporters }
+      { runs, modelId: flags.model, judge, reporters, redact: config.redact }
     );
     results.push(result);
     // After each one, so that a later crash costs only what had not run.

@@ -14,7 +14,7 @@ export interface ExpectedCall {
   atLeast?: number;
   /** The only top-level keys the input may carry. Catches an edit that touches more than it was asked to. */
   onlyKeys?: string[];
-  /** Returns why the input is wrong, or null. */
+  /** Returns what is wrong with the input as text, or null when it is right. */
   check?: (input: any) => string | null;
 }
 
@@ -62,6 +62,8 @@ export const calls: TraceScorer = check('Calls', ({ output, expected }) => {
       if (extra.length > 0) found.push(`${tool} also carried ${extra.join(', ')}`);
 
       const wrong = checkInput?.(input);
+      // Easy to write as a predicate, and then it would say the opposite.
+      if (typeof wrong === 'boolean') throw new Error(`the \`check\` of ${tool} returned ${wrong}. Return what is wrong as text, or null`);
       if (wrong) found.push(`${tool}: ${wrong}`);
 
       return found;

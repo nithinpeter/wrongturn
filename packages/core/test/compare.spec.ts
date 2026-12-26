@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { compareResults } from '../src/compare.js';
+import { compareResults, regressions } from '../src/compare.js';
 import { comparisonLines } from '../src/console.js';
 import type { EvalResult } from '../src/types.js';
 
@@ -63,7 +63,7 @@ it('lists cases that stopped running, and scores that went missing', () => {
   });
   const printed = comparisonLines('support', comparison).join('\n');
   expect(printed).toMatch(/failed runs +1 → 1/);
-  expect(printed).toContain('now failing to run: crashes');
+  expect(printed).toContain('no longer run: crashes');
   expect(printed).toMatch(/Gone +100% → not scored/);
 });
 
@@ -71,4 +71,16 @@ it('does not report rounding as a change', () => {
   const before = result({ a: [0.7] }, 1);
   const after = result({ a: [0.7, 0.7, 0.7] }, 1);
   expect(compareResults(before, after).changes).toEqual([]);
+});
+
+it('lets a case fail to run now and then, and not every time', () => {
+  const crash = (from: EvalResult, id: string, times: number) => {
+    for (const run of from.cases.find((one) => one.id === id)!.runs.slice(0, times)) Object.assign(run, { error: 'boom', scores: [] });
+    return from;
+  };
+  const five = () => result({ a: [1, 1, 1, 1, 1], b: [1, 1, 1, 1, 1] }, 1);
+
+  expect(regressions('shop', compareResults(five(), crash(five(), 'a', 1)))).toEqual([]);
+  expect(regressions('shop', compareResults(crash(five(), 'a', 1), crash(five(), 'a', 5)))).toEqual(['shop / a: ran before, and does not now']);
+  expect(regressions('shop', compareResults(five(), crash(crash(five(), 'a', 4), 'b', 4)))).toEqual(['shop: 100% of the runs finished, and now 20%']);
 });

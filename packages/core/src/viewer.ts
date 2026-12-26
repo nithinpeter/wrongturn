@@ -1,4 +1,5 @@
 /** What the viewer's page asks for. Shared by `wrongturn view` and the self-hosted server. */
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { type Comparison, compareResults } from './compare.js';
@@ -56,12 +57,15 @@ export function compareView(before: SavedRun, after: SavedRun): ComparisonView {
   };
 }
 
+const PAGE = readFileSync(new URL('../view/index.html', import.meta.url), 'utf8');
+/** The page's own script, by its content. Any other is refused. */
+const SCRIPT = createHash('sha256').update(PAGE.match(/<script>([\s\S]*)<\/script>/)![1]!).digest('base64');
+
 /** The page. It asks for `api/...` next to its own address. `project` is set on a server with several. */
 export function viewerPage(project?: string): string {
-  const page = readFileSync(new URL('../view/index.html', import.meta.url), 'utf8');
-  if (project === undefined) return page;
+  if (project === undefined) return PAGE;
   if (!/^[a-z0-9-]+$/.test(project)) throw new Error(`Not a project name: ${project}`);
-  return page.replace('<html lang="en">', `<html lang="en" data-project="${project}">`);
+  return PAGE.replace('<html lang="en">', `<html lang="en" data-project="${project}">`);
 }
 
 /**
@@ -71,7 +75,7 @@ export function viewerPage(project?: string): string {
 export const PAGE_HEADERS = {
   'cache-control': 'no-store',
   'content-security-policy':
-    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    `default-src 'none'; script-src 'sha256-${SCRIPT}'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
 };
