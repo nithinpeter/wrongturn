@@ -1,0 +1,92 @@
+# Builds the server's image. A version tag publishes it to ghcr.io; a pull
+# request that touches it only builds and starts it.
+name: Server image
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - packages/**
+      - pnpm-lock.yaml
+      - .dockerignore
+      - .github/workflows/server-image.yml
+
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/wrongturn-server
+
+jobs:
+  try:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The way the guide starts it, so that this tries compose.yaml too.
+      - name: Start it with its database
+        working-directory: packages/server
+        run: |
+          echo "WRONGTURN_PASSWORD=$(openssl rand -hex 16)" > .env
+          echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> .env
+          docker compose up --build --detach --wait --wait-timeout 120
+          curl --fail --silent --show-error http://127.0.0.1:4747/healthz
+      - name: What it logged
+        if: failure()
+        working-directory: packages/server
+        run: docker compose logs
+
+  publish:
+    if: github.event_name == 'push'
+    needs: try
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the tag fits
+        run: |
+          version=$(node -p "require('./packages/core/package.json').version")
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME and package.json says $version"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The tagged commit is not on main"
+            exit 1
+          fi
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # 0.5.0 stays what it is; 0.5 and latest move.
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: packages/server/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # What is in it, and how it was built.
+          sbom: true
+          provenance: mode=max
