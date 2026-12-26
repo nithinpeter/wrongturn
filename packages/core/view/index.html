@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>wrongturn</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#fbfaf7, #0c0a09);
+  --raised: light-dark(#f3f0eb, #1b1815);
+  --line: light-dark(#d9d4cb, #37322d);
+  --ink: light-dark(#0c0a09, #f4efe7);
+  --soft: light-dark(#5d5750, #b0a99f);
+  --wrong: light-dark(#b04508, #ff9354);
+  --wrong-wash: light-dark(#ffeadb, #2c1609);
+  --mono: 'Overpass Mono', ui-monospace, Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 Overpass, 'Helvetica Neue', Arial, sans-serif; }
+a { color: inherit; text-underline-offset: .2em; }
+:focus-visible { outline: 2px solid var(--wrong); outline-offset: 2px; }
+header.top { padding: 1rem clamp(1rem, 4vw, 3rem); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: .25rem .6rem; align-items: baseline; }
+header.top a { text-decoration: none; }
+header.top a:hover { text-decoration: underline; }
+header.top .home { font-weight: 800; font-size: 1.15rem; }
+header.top .sep { color: var(--soft); }
+main { padding: 1.5rem clamp(1rem, 4vw, 3rem) 5rem; max-width: 100rem; }
+h1 { font-size: 1.7rem; line-height: 1.2; margin: 0 0 .4rem; overflow-wrap: anywhere; }
+h2 { font-size: 1.15rem; margin: 2.2rem 0 .6rem; }
+h3 { font-size: 1rem; margin: 0; }
+p { margin: 0 0 .6rem; max-width: 70ch; }
+code, pre, .mono { font-family: var(--mono); font-size: .875em; }
+.soft { color: var(--soft); }
+.wrong { color: var(--wrong); }
+.scroll { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; font-weight: 600; color: var(--soft); font-size: .875rem; }
+th, td { padding: .55rem 1.25rem .55rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.go:hover { background: var(--raised); }
+.nowrap { white-space: nowrap; }
+button { font: inherit; color: var(--paper); background: var(--ink); border: 0; border-radius: 4px; padding: .5rem 1rem; cursor: pointer; }
+button:disabled { opacity: .4; cursor: default; }
+input[type=checkbox] { width: 1.1rem; height: 1.1rem; accent-color: var(--wrong); margin: .2rem 0 0; }
+.bar { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin: 1rem 0; }
+.marks { display: flex; gap: .3rem; }
+.mark { display: inline-grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; border: 1px solid var(--line); font-size: .85rem; line-height: 1; }
+.mark.fail, .mark.error { background: var(--wrong); border-color: var(--wrong); color: var(--paper); font-weight: 700; }
+.mark.judge { border-color: var(--wrong); color: var(--wrong); }
+.key { display: flex; flex-wrap: wrap; gap: .4rem 1.25rem; font-size: .875rem; color: var(--soft); margin: .75rem 0; }
+.key > span { display: inline-flex; gap: .4rem; align-items: center; }
+.reasons { margin: 0; padding: 0; list-style: none; }
+.reasons li + li { margin-top: .3rem; }
+.takes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(19rem, 1fr); gap: 2rem; overflow-x: auto; padding-bottom: 1rem; margin-top: 1.5rem; }
+.take > header { display: flex; gap: .6rem; align-items: center; padding-bottom: .6rem; border-bottom: 1px solid var(--line); margin-bottom: 1rem; }
+.take > header .soft { margin-left: auto; font-size: .875rem; }
+.take h4 { font-size: .875rem; color: var(--soft); margin: 1.4rem 0 .5rem; }
+.path { list-style: none; margin: 0; padding: 0; }
+.path li { position: relative; padding: 0 0 1rem 1.6rem; }
+.path li::before { content: ''; position: absolute; left: .25rem; top: .45rem; width: .7rem; height: .7rem; border-radius: 50%; background: var(--paper); border: 2px solid var(--ink); z-index: 1; }
+.path li::after { content: ''; position: absolute; left: calc(.6rem - 1px); top: .9rem; bottom: -.5rem; width: 2px; background: var(--ink); }
+.path li:last-child::after { display: none; }
+.path li.off::before { border-color: var(--wrong); background: var(--wrong); }
+.path li.off::after { background: var(--wrong); }
+.turn { color: var(--wrong); font-weight: 700; font-size: .875rem; display: block; }
+summary { cursor: pointer; }
+summary .name { font-family: var(--mono); font-size: .9rem; font-weight: 600; overflow-wrap: anywhere; }
+summary .meta { color: var(--soft); font-size: .8125rem; margin-left: .4rem; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--raised); border-radius: 4px; padding: .7rem .8rem; margin: .4rem 0; max-height: 26rem; overflow: auto; }
+.reply { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.failed { background: var(--wrong-wash); border-radius: 4px; padding: .8rem; margin: 0; list-style: none; }
+.failed li + li { margin-top: .6rem; }
+.failed b { display: block; font-family: var(--mono); font-size: .875rem; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 0 2rem; }
+@media (max-width: 40rem) { .wide { display: none; } .takes { grid-auto-columns: 86%; gap: 1.25rem; } th, td { padding-right: .8rem; } }
+</style>
+</head>
+<body>
+<header class="top" id="top"></header>
+<main id="main" tabindex="-1"></main>
+<script>
+/** Everything from a run is added as text, never as HTML: it holds what customers and models wrote. */
+function h(tag, props, ...children) {
+  const element = document.createElement(tag);
+  for (const [key, value] of Object.entries(props ?? {})) {
+    if (value === undefined || value === false) continue;
+    if (key.startsWith('on')) element.addEventListener(key.slice(2), value);
+    else element.setAttribute(key, value === true ? '' : value);
+  }
+  element.append(...children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false));
+  return element;
+}
+
+const percent = (share) => `${Number((share * 100).toFixed(1))}%`;
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+const seconds = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+const thousands = (count) => (count === undefined ? '' : `${(count / 1000).toFixed(1)}k`);
+const show = (value) => (typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? 'nothing');
+const when = (run) => (run.startedAt ? new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : run.id);
+const link = (...parts) => `#/${parts.map(encodeURIComponent).join('/')}`;
+
+async function get(path) {
+  const response = await fetch(path);
+  const body = await response.json();
+  if (!response.ok) throw new Error(response.status === 404 ? 'That run is not here any more.' : body.error);
+  return body;
+}
+
+const STATES = {
+  pass: ['✓', 'every check passed'],
+  fail: ['✗', 'a check failed'],
+  judge: ['~', 'only a judge marked it down'],
+  error: ['!', 'did not run'],
+};
+function stateOf(run) {
+  if (run.error !== undefined) return 'error';
+  const low = run.scores.filter(({ score }) => score < 1);
+  if (low.some(({ kind }) => kind === 'check')) return 'fail';
+  return low.length > 0 ? 'judge' : 'pass';
+}
+function mark(state) {
+  const [sign, meaning] = STATES[state];
+  return h('span', { class: `mark ${state}`, title: meaning, role: 'img', 'aria-label': meaning }, sign);
+}
+const key = () => h('div', { class: 'key' }, Object.entries(STATES).map(([state, [, meaning]]) => h('span', null, mark(state), meaning)));
+
+const SEVERITY = { error: 0, fail: 1, judge: 2, pass: 3 };
+const severity = (result) => Math.min(...result.runs.map((run) => SEVERITY[stateOf(run)]));
+
+/** Where a run was made: `main 27b6699, with uncommitted changes`. */
+function source({ git }) {
+  if (!git) return '';
+  return `${git.branch ?? 'no branch'} ${git.commit.slice(0, 7)}${git.dirty ? ' + changes' : ''}`;
+}
+
+/* The path. */
+
+function callsOf(run) {
+  const recorded = run.trace?.calls ?? run.output?.toolCalls;
+  return Array.isArray(recorded) ? recorded : (run.trace?.tools ?? []).map((name) => ({ name }));
+}
+
+/** The first call at which `run` goes another way than `guide`, or -1. Its length when it stopped short. */
+function turnAt(run, guide) {
+  if (!guide || guide === run) return -1;
+  const [taken, wanted] = [callsOf(run), callsOf(guide)];
+  const at = taken.findIndex((call, index) => call.name !== wanted[index]?.name);
+  if (at !== -1) return at;
+  return taken.length < wanted.length ? taken.length : -1;
+}
+
+function path(run, guide, guideName) {
+  const calls = callsOf(run);
+  const turn = turnAt(run, guide);
+  const next = guide && callsOf(guide)[turn]?.name;
+  const note = () => h('span', { class: 'turn' }, `Leaves the path of ${guideName}, which ${next ? `called ${next}` : 'made no more calls'}`);
+
+  const stops = calls.map((call, index) =>
+    h('li', { class: turn !== -1 && index >= turn ? 'off' : undefined },
+      index === turn && note(),
+      h('details', null,
+        h('summary', null,
+          h('span', { class: call.error ? 'name wrong' : 'name' }, call.name),
+          h('span', { class: 'meta' }, [
+            call.step !== undefined && `step ${call.step}`,
+            call.durationMs > 0 && seconds(call.durationMs),
+            call.error !== undefined && 'failed',
+          ].filter(Boolean).join(', '))),
+        'input' in call && [h('div', { class: 'soft' }, 'Sent'), h('pre', null, show(call.input))],
+        call.error !== undefined
+          ? [h('div', { class: 'wrong' }, 'Failed'), h('pre', null, call.error)]
+          : 'output' in call && [h('div', { class: 'soft' }, 'Returned'), h('pre', null, show(call.output))])));
+
+  const stopped = turn === calls.length && turn !== -1;
+  stops.push(h('li', { class: turn !== -1 ? 'off' : undefined },
+    stopped && note(),
+    h('span', { class: 'soft' }, run.output?.timedOut ? 'Timed out' : calls.length ? 'Reply' : 'Replied without calling a tool')));
+  return h('ol', { class: 'path' }, stops);
+}
+
+function replyOf({ output }) {
+  if (typeof output === 'string') return output;
+  return typeof output?.text === 'string' ? output.text : undefined;
+}
+
+/** One repeat of one case. `guide` is the run its path is held against. */
+function take(run, title, guide, guideName) {
+  const low = run.scores.filter(({ score }) => score < 1).sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'check' ? -1 : 1));
+  const fine = run.scores.filter(({ score }) => score === 1);
+  const reply = replyOf(run);
+  const usage = run.trace?.usage;
+  const cost = [seconds(run.durationMs), run.trace && plural(run.trace.steps, 'step'), usage && `${thousands(usage.inputTokens + usage.outputTokens)} tokens`];
+
+  return h('section', { class: 'take' },
+    h('header', null, mark(stateOf(run)), h('h3', null, title), h('span', { class: 'soft' }, cost.filter(Boolean).join(', '))),
+    run.error !== undefined && h('ul', { class: 'failed' }, h('li', null, h('b', null, 'Did not run'), run.error)),
+    low.length > 0 && h('ul', { class: 'failed' }, low.map(({ name, kind, score, reason }) =>
+      h('li', null, h('b', null, name, kind === 'judge' && ' (judge)', score > 0 && ` ${percent(score)}`), reason))),
+    run.unjudged?.map(({ name, reason }) => h('p', { class: 'soft' }, `${name} could not judge this: ${reason}`)),
+    h('h4', null, 'Path'), path(run, guide, guideName),
+    reply !== undefined && [h('h4', null, 'Reply'), h('p', { class: 'reply' }, reply || '(empty)')],
+    fine.length > 0 && h('details', null, h('summary', { class: 'soft' }, `${fine.length} passed`),
+      h('ul', { class: 'reasons' }, fine.map(({ name, reason }) => h('li', null, h('code', null, name), ' ', h('span', { class: 'soft' }, reason))))),
+    run.output !== undefined && h('details', null, h('summary', { class: 'soft' }, 'Full output'), h('pre', null, show(run.output))));
+}
+
+const question = (result) => h('div', { class: 'pair' },
+  h('div', null, h('h2', null, 'Input'), h('pre', null, show(result.input))),
+  h('div', null, h('h2', null, 'Expected'), h('pre', null, show(result.expected))));
+
+/* The pages. */
+
+const chosen = new Set();
+
+async function runsPage() {
+  const { runs, unreadable } = await get('/api/runs');
+  if (runs.length === 0) {
+    return { crumbs: [], body: [h('h1', null, 'No saved runs yet'), h('p', null, 'Every run is saved here. Start one, then come back to this page: ', h('code', null, 'npx wrongturn run'))] };
+  }
+
+  for (const id of chosen) if (!runs.some((run) => run.id === id)) chosen.delete(id);
+  const compare = h('button', { type: 'button', onclick() {
+    // The list is newest first, and a comparison reads from old to new.
+    const [after, before] = runs.filter(({ id }) => chosen.has(id));
+    location.hash = link('compare', before.id, after.id);
+  } }, 'Compare');
+  const hint = h('span', { class: 'soft' });
+  const update = () => {
+    compare.disabled = chosen.size !== 2;
+    hint.textContent = chosen.size === 2 ? '' : 'Choose two runs to compare.';
+  };
+  update();
+
+  return {
+    crumbs: [],
+    body: [
+      h('h1', null, 'Runs'),
+      h('div', { class: 'bar' }, compare, hint),
+      h('div', { class: 'scroll' }, h('table', null,
+        h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Started'), h('th', null, 'Eval'), h('th', { class: 'num' }, 'Cases failing'), h('th', { class: 'wide' }, 'Model'), h('th', { class: 'wide' }, 'Code'), h('th', { class: 'wide' }, 'Flags'))),
+        h('tbody', null, runs.map((run) => h('tr', { class: 'go' },
+          h('td', null, h('input', { type: 'checkbox', 'aria-label': `Compare the run of ${when(run)}`, checked: chosen.has(run.id), onchange(event) {
+            if (event.target.checked) chosen.add(run.id); else chosen.delete(run.id);
+            update();
+          } })),
+          h('td', null, h('a', { href: link('run', run.id) }, when(run))),
+          h('td', null, run.evals.map(({ name }) => h('div', null, name))),
+          h('td', { class: 'num' }, run.evals.map(({ failedCases, cases }) => h('div', { class: failedCases ? 'wrong' : 'soft' }, `${failedCases} of ${cases}`))),
+          h('td', { class: 'wide' }, run.evals.map(({ model }) => h('div', null, model))),
+          h('td', { class: 'wide mono' }, source(run)),
+          h('td', { class: 'wide mono' }, (run.args ?? []).join(' ')))))))
+      ,
+      unreadable.length > 0 && h('p', { class: 'soft' }, `Could not read ${unreadable.join(', ')}.`),
+    ],
+  };
+}
+
+function runHeading(run) {
+  return [source(run), (run.args ?? []).length > 0 && `wrongturn run ${run.args.join(' ')}`].filter(Boolean).join(', ');
+}
+
+/** One reason per scorer, with how many of the runs fell short. */
+function shortfalls(result) {
+  const byName = new Map();
+  for (const run of result.runs) {
+    if (run.error !== undefined) byName.set('Did not run', { reason: run.error, count: (byName.get('Did not run')?.count ?? 0) + 1 });
+    for (const { name, kind, score, reason } of run.scores) {
+      if (score < 1) byName.set(name, { kind, reason: byName.get(name)?.reason ?? reason, count: (byName.get(name)?.count ?? 0) + 1 });
+    }
+  }
+  return [...byName].sort(([, a], [, b]) => (a.kind === 'judge') - (b.kind === 'judge'));
+}
+
+async function runPage(id) {
+  const [run, { runs }] = await Promise.all([get(`/api/run?id=${encodeURIComponent(id)}`), get('/api/runs')]);
+  const summaries = runs.find((one) => one.id === id)?.evals ?? [];
+
+  return {
+    crumbs: [[when(run)]],
+    body: [
+      h('h1', null, when(run)),
+      h('p', { class: 'mono soft' }, runHeading(run)),
+      run.results.map((result, index) => {
+        const { summary } = summaries[index];
+        const cases = [...result.cases].sort((a, b) => severity(a) - severity(b));
+        return [
+          h('h2', null, result.name),
+          h('p', { class: 'soft' }, [`${result.model === 'production' ? 'production model' : result.model}`, result.judgeModel && `judged by ${result.judgeModel}`, `${summary.mean.seconds.toFixed(1)} s a run`].filter(Boolean).join(', ')),
+          [...result.warnings, ...(result.skippedJudges.length ? [`Not judged: ${result.skippedJudges.join(', ')}`] : []), ...result.reporterErrors.map((error) => `A reporter failed: ${error}`)].map((text) => h('p', { class: 'wrong' }, text)),
+          key(),
+          h('div', { class: 'scroll' }, h('table', null,
+            h('thead', null, h('tr', null, h('th', null, 'Case'), h('th', null, 'Repeats'), h('th', null, 'What went wrong'))),
+            h('tbody', null, cases.map((one) => h('tr', { class: 'go' },
+              h('td', null, h('a', { href: link('run', id, result.name, one.id) }, one.id)),
+              h('td', null, h('div', { class: 'marks' }, one.runs.map((repeat) => mark(stateOf(repeat))))),
+              h('td', null, h('ul', { class: 'reasons' }, shortfalls(one).map(([name, { kind, reason, count }]) =>
+                h('li', null, h('code', { class: kind === 'judge' ? undefined : 'wrong' }, name), kind === 'judge' && h('span', { class: 'soft' }, ' (judge)'),
+                  one.runs.length > 1 && h('span', { class: 'soft' }, ` ${count} of ${one.runs.length}`), ' ', reason))))))))),
+          h('h2', null, 'Scores'),
+          h('div', { class: 'scroll' }, h('table', { style: 'width:auto' }, h('tbody', null,
+            [...summary.scorers].sort((a, b) => a.mean - b.mean).map(({ name, kind, mean, scored }) => h('tr', null,
+              h('td', { class: 'mono' }, name),
+              h('td', { class: `num ${mean < 1 && kind === 'check' ? 'wrong' : ''}` }, percent(mean)),
+              h('td', { class: 'soft nowrap' }, `${kind}, ${scored} scored`)))))),
+          summary.unjudged.length > 0 && h('p', { class: 'soft' }, `${plural(summary.unjudged.length, 'judgement')} could not be made and ${summary.unjudged.length === 1 ? 'is' : 'are'} not in these scores.`),
+        ];
+      }),
+    ],
+  };
+}
+
+function caseIn(run, evalName, caseId) {
+  return run.results.find(({ name }) => name === evalName)?.cases.find((one) => one.id === caseId);
+}
+
+/** The first repeat that did everything right, if some did and others did not. */
+function guideAmong(runs) {
+  const states = runs.map(stateOf);
+  const best = states.indexOf('pass') !== -1 ? states.indexOf('pass') : states.indexOf('judge');
+  return states.some((state) => state === 'fail' || state === 'judge') ? best : -1;
+}
+
+async function casePage(id, evalName, caseId) {
+  const run = await get(`/api/run?id=${encodeURIComponent(id)}`);
+  const result = caseIn(run, evalName, caseId);
+  if (!result) throw new Error('That case is not in this run.');
+  const at = guideAmong(result.runs);
+  const heldAgainst = (one) => (at !== -1 && SEVERITY[stateOf(one)] < SEVERITY[stateOf(result.runs[at])] ? result.runs[at] : undefined);
+
+  return {
+    crumbs: [[when(run), link('run', id)], [caseId]],
+    body: [
+      h('h1', null, caseId),
+      question(result),
+      h('div', { class: 'takes' }, result.runs.map((one, index) => take(one, `Run ${index + 1}`, heldAgainst(one), `run ${at + 1}`))),
+    ],
+  };
+}
+
+const arrow = (before, after) => h('span', { class: after < before ? 'wrong' : undefined }, `${percent(before)} → ${percent(after)}`);
+
+async function comparePage(beforeId, afterId) {
+  const query = `before=${encodeURIComponent(beforeId)}&after=${encodeURIComponent(afterId)}`;
+  const [comparisons, { runs }] = await Promise.all([get(`/api/compare?${query}`), get('/api/runs')]);
+  const [before, after] = [beforeId, afterId].map((id) => runs.find((run) => run.id === id));
+  const models = (run) => [...new Set(run.evals.map(({ model }) => model))].join(', ');
+  const row = (label, run) => h('tr', null, h('th', null, label), h('td', null, h('a', { href: link('run', run.id) }, when(run))), h('td', null, models(run)), h('td', { class: 'mono wide' }, source(run)));
+
+  return {
+    crumbs: [['Compare']],
+    body: [
+      h('h1', null, 'What changed'),
+      h('div', { class: 'scroll' }, h('table', { style: 'width:auto' }, h('tbody', null, row('Before', before), row('After', after)))),
+      comparisons.length === 0 && h('p', null, 'These runs have no eval in common.'),
+      comparisons.map(({ name, changes, before: was, after: is, newlyFailing, recovered, unscored, added, removed }) => {
+        const to = (caseId) => h('a', { href: link('compare', beforeId, afterId, name, caseId) }, caseId);
+        const byCase = Map.groupBy ? Map.groupBy(changes, ({ caseId }) => caseId) : changes.reduce((map, change) => map.set(change.caseId, [...(map.get(change.caseId) ?? []), change]), new Map());
+        const lists = [['Now fail to run', newlyFailing], ['Run again', recovered], ['No longer scored', unscored.map(({ caseId, scorer }) => `${caseId} / ${scorer}`)], ['New cases', added], ['Cases not run', removed]];
+        return [
+          h('h2', null, name),
+          byCase.size === 0
+            ? h('p', null, 'No score moved.')
+            : h('div', { class: 'scroll' }, h('table', null,
+              h('thead', null, h('tr', null, h('th', null, 'Case'), h('th', null, 'What moved'))),
+              h('tbody', null, [...byCase].map(([caseId, moved]) => h('tr', { class: 'go' }, h('td', null, to(caseId)),
+                h('td', null, h('ul', { class: 'reasons' }, moved.map((change) => h('li', null, h('code', null, change.scorer), change.kind === 'judge' && h('span', { class: 'soft' }, ' (judge)'), ' ', arrow(change.before, change.after)))))))))),
+          lists.filter(([, items]) => items.length > 0).map(([label, items]) => h('p', null, h('b', null, `${label}: `), items.join(', '))),
+          h('h2', null, 'Scores, over the cases both runs have'),
+          h('div', { class: 'scroll' }, h('table', { style: 'width:auto' }, h('tbody', null,
+            is.scorers.map((scorer) => {
+              const earlier = was.scorers.find((one) => one.name === scorer.name);
+              return h('tr', null, h('td', { class: 'mono' }, scorer.name), h('td', { class: 'num' }, earlier ? arrow(earlier.mean, scorer.mean) : `new, ${percent(scorer.mean)}`));
+            }),
+            [['Steps', 'steps', (value) => value.toFixed(1)], ['Input tokens', 'inputTokens', thousands], ['Output tokens', 'outputTokens', thousands]]
+              .filter(([, field]) => was.mean[field] !== undefined && is.mean[field] !== undefined)
+              .map(([label, field, format]) => h('tr', null, h('td', null, `${label} a run`), h('td', { class: 'num' }, `${format(was.mean[field])} → ${format(is.mean[field])}`)))))),
+        ];
+      }),
+    ],
+  };
+}
+
+async function compareCasePage(beforeId, afterId, evalName, caseId) {
+  const [before, after] = await Promise.all([beforeId, afterId].map((id) => get(`/api/run?id=${encodeURIComponent(id)}`)));
+  const [was, is] = [before, after].map((run) => caseIn(run, evalName, caseId));
+  if (!was || !is) throw new Error('That case is not in both runs.');
+  const [good, bad] = Math.min(...was.runs.map((run) => SEVERITY[stateOf(run)])) >= Math.min(...is.runs.map((run) => SEVERITY[stateOf(run)])) ? [was, is] : [is, was];
+  const at = Math.max(good.runs.findIndex((run) => stateOf(run) === 'pass'), 0);
+  const side = (result, label) => [
+    h('h2', null, label),
+    h('div', { class: 'takes', style: 'margin-top:0' }, result.runs.map((run, index) =>
+      take(run, `Run ${index + 1}`, result === bad && SEVERITY[stateOf(run)] < SEVERITY[stateOf(good.runs[at])] ? good.runs[at] : undefined, `run ${at + 1} ${good === was ? 'before' : 'after'}`))),
+  ];
+  return {
+    crumbs: [['Compare', link('compare', beforeId, afterId)], [caseId]],
+    body: [h('h1', null, caseId), question(is), side(was, `Before, ${when(before)}`), side(is, `After, ${when(after)}`)],
+  };
+}
+
+function pageFor([kind, ...rest]) {
+  if (kind === 'run' && rest.length === 1) return runPage(...rest);
+  if (kind === 'run' && rest.length === 3) return casePage(...rest);
+  if (kind === 'compare' && rest.length === 2) return comparePage(...rest);
+  if (kind === 'compare' && rest.length === 4) return compareCasePage(...rest);
+  return runsPage();
+}
+
+let latest = 0;
+async function render() {
+  const mine = ++latest;
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  let page;
+  try {
+    page = await pageFor(parts);
+  } catch (error) {
+    const lost = error instanceof TypeError && /fetch|load|network/i.test(error.message);
+    page = { crumbs: [], body: [h('h1', null, 'Could not show this'), h('p', null, lost ? 'The server has stopped. Run npx wrongturn view again.' : error.message), h('p', null, h('a', { href: '#/' }, 'All runs'))] };
+  }
+  // A slower page that was left in the meantime.
+  if (mine !== latest) return;
+  document.getElementById('top').replaceChildren(h('a', { class: 'home', href: '#/' }, 'wrongturn'),
+    ...page.crumbs.flatMap(([label, href]) => [h('span', { class: 'sep' }, '/'), href ? h('a', { href }, label) : h('span', null, label)]));
+  document.getElementById('main').replaceChildren(...page.body.flat(Infinity).filter(Boolean));
+  document.title = [page.crumbs.at(-1)?.[0], 'wrongturn'].filter(Boolean).join(' · ');
+}
+addEventListener('hashchange', async () => { await render(); scrollTo(0, 0); document.getElementById('main').focus({ preventScroll: true }); });
+// Picks up a run that finished meanwhile. Only on the list, where nothing is open to lose.
+addEventListener('focus', () => { if (/^#?\/?$/.test(location.hash)) render(); });
+render();
+</script>
+</body>
+</html>

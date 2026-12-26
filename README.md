@@ -27,6 +27,14 @@ The `demo/` models are scripts that show the output. To run a real model, copy `
 npm install --save-dev wrongturn
 ```
 
+## See where it went wrong
+
+```bash
+npx wrongturn view
+```
+
+Every run is saved on your machine. This opens them in a browser: what failed and why, each tool call, and where a failing run left the path of one that passed.
+
 ## Let your coding agent set it up
 
 ```bash

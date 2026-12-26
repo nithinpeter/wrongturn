@@ -42,6 +42,18 @@ Each run is saved to `.wrongturn/runs/<id>.json`, after each eval. The file hold
 
 **It can hold customer data.** The directory ignores itself in git, but the files stay on your disk until you delete them. Turn saving off with `--no-save`, or with `save: false` in the config. `--out` still writes its file.
 
+## view
+
+```bash
+wrongturn view [--port <n>] [--no-open]
+```
+
+Opens the saved runs in a browser. Each run lists its cases, worst first, with the reasons they fell short. A case shows its repeats side by side: the reply, and every tool call with what was sent and returned. When some repeats passed and others did not, it marks the call at which a failing one left the path of one that passed. Tick two runs to compare them.
+
+That mark is a place to start reading, not a verdict: it compares only the names of the tools, in order.
+
+The page reads `.wrongturn/runs/` in the current directory. It is served from your machine to your machine only, and loads nothing from the internet. It uses port 4747, or any free one when that is taken.
+
 ## replay
 
 ```bash
