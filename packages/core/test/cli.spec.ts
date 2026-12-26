@@ -20,6 +20,11 @@ const CORE = resolve(import.meta.dirname, '..');
 const SUPPORT = resolve(CORE, '../../examples/support-agent');
 const TRIAGE = resolve(CORE, '../../examples/ticket-triage');
 
+// Without what GitHub sets when these tests run there, which describes this repository and not the small ones.
+const HERE = Object.fromEntries(
+  Object.entries(process.env).filter(([name]) => name !== 'CI' && !name.startsWith('GITHUB_')),
+);
+
 function cliIn(cwd: string, ...args: string[]) {
   return cliWith({}, cwd, ...args);
 }
@@ -27,7 +32,7 @@ function cliIn(cwd: string, ...args: string[]) {
 function cliWith(env: Record<string, string>, cwd: string, ...args: string[]) {
   const { status, stdout, stderr } = spawnSync('node', [BIN, ...args], {
     cwd,
-    env: { ...process.env, OPENROUTER_API_KEY: '', WRONGTURN_URL: '', WRONGTURN_API_KEY: '', ...env },
+    env: { ...HERE, OPENROUTER_API_KEY: '', WRONGTURN_URL: '', WRONGTURN_API_KEY: '', ...env },
     encoding: 'utf8',
     timeout: 20_000,
   });
