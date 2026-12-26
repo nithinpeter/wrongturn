@@ -417,3 +417,16 @@ it('records a turn of a conversation, redacted, and never over a file that is th
   expect(cliIn(root, 'record', 'messages.json')).toMatchObject({ status: 2 });
   expect(cliIn(root, 'record', 'messages.json', '--turn', '2', '--out', 'x.json').output).toContain('There is no turn 2');
 });
+
+it('fails when nothing ran, never compares with that, and says in the report when it could not start', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  const good = cliIn(root, 'run');
+  expect(good.status).toBe(0);
+  expect(cliWith({ BREAK: '1' }, root, 'run')).toMatchObject({ status: 1 });
+  const [first] = historyOf(root);
+  expect(cliIn(root, 'run', '--compare', 'last').output).toContain(JSON.parse(readFileSync(first!, 'utf8')).id);
+
+  writeFileSync(join(root, 'evals/a.eval.ts'), 'export default 5;');
+  expect(cliIn(root, 'run', '--markdown', 'report.md')).toMatchObject({ status: 2 });
+  expect(readFileSync(join(root, 'report.md'), 'utf8')).toContain('did not run');
+});

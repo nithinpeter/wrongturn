@@ -75,9 +75,9 @@ See [From production to a case](../guides/production.mdx).
 
 - `readRecording(file)` reads what `wrongturn record` wrote: `{ messages, calls, reply, outputs }`.
 - `recordingOf(conversation, turn?)` makes the same from messages in memory.
-- `recordedTools(tools, recording, { live?, same?, otherwise? })` returns AI SDK tools that answer from it.
+- `recordedTools(tools, recording, { live?, inOrder?, same?, otherwise? })` returns AI SDK tools that answer from it.
 - `recordedAgent(agent, recording, options?)` does that for an agent object, such as a `ToolLoopAgent`.
-- `recordedAnswers(recording, { same?, otherwise? })` returns `(name, input) => output`, for any other SDK. It throws what the tool threw, and for a call that is not in the recording.
+- `recordedAnswers(recording, { inOrder?, same?, otherwise? })` returns `(name, input) => output`, for any other SDK. It throws what the tool threw, and for a call that is not in the recording.
 
 ## wrongturn/replay
 

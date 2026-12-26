@@ -25,6 +25,7 @@ import { recordingOf } from './recording.js';
 import { redactRecording, redactResults } from './redact.js';
 import { runEval } from './runner.js';
 import {
+  allFailed,
   describeRun,
   isSavedRun,
   lastRun,
@@ -58,7 +59,7 @@ const USAGE = `Usage:
     --compare <file>                  show what moved since a saved run. Also: last, server:<branch>, or server:<run id>.
                                       Repeat it to fall back on another
     --no-worse                        with --compare: exit 1 when a check fell by more than chance explains, or a case is gone
-    --allow-removed                   with --no-worse: cases and evals may be gone
+    --allow-removed                   with --no-worse: cases, checks and evals may be gone
     --markdown <file>                 write a report for a pull request
     --gate [share]                    exit 1 when a check's mean is below it (default 1)
   wrongturn send <file...>            send saved runs to WRONGTURN_URL
@@ -148,7 +149,24 @@ function casesMatching(spec: EvalDefinition, filters: string[]): EvalDefinition[
   );
 }
 
+/** Where `--markdown` writes to. Other steps of the job write to the summary of GitHub too. */
+function writeReport(file: string | undefined, text: string): void {
+  if (!file) return;
+  (file === process.env.GITHUB_STEP_SUMMARY ? appendFileSync : writeFileSync)(file, text);
+}
+
 async function run(args: string[]): Promise<number> {
+  try {
+    return await runEvals(args);
+  } catch (error) {
+    // So that the report of an earlier push does not stay up when an eval file is broken.
+    const at = args.findIndex((arg) => arg === '--markdown' || arg.startsWith('--markdown='));
+    if (at >= 0) writeReport(args[at]!.includes('=') ? args[at]!.slice('--markdown='.length) : args[at + 1], failedReport(messageOf(error)));
+    throw error;
+  }
+}
+
+async function runEvals(args: string[]): Promise<number> {
   // `--gate` alone means 1; parseArgs has no optional values.
   const spelledOut = args.map((arg, index) =>
     arg === '--gate' && !/^[\d.]+$/.test(args[index + 1] ?? '') ? '--gate=1' : arg
@@ -194,18 +212,9 @@ async function run(args: string[]): Promise<number> {
 
   const casesOf = (spec: EvalDefinition) => (flags.case === undefined ? spec.cases : casesMatching(spec, flags.case));
   const wanted = specs.map((spec) => ({ name: spec.name, cases: casesOf(spec).map(({ id }) => id) })).filter(({ cases }) => cases.length > 0);
-  const report = (text: string) => {
-    if (!flags.markdown) return;
-    // Other steps of the job write there too.
-    const write = flags.markdown === process.env.GITHUB_STEP_SUMMARY ? appendFileSync : writeFileSync;
-    write(flags.markdown, text);
-  };
   const found =
     flags.compare &&
-    (await firstBaseline(flags.compare, wanted, flags.model ?? 'production', server).catch((error) => {
-      report(failedReport(messageOf(error)));
-      throw error;
-    }));
+    (await firstBaseline(flags.compare, wanted, flags.model ?? 'production', server));
   const saved = found?.run;
   const baseline = found && described(found.run, found.from);
   // Everything that is not here was left out on purpose when only a part was asked for.
@@ -276,6 +285,8 @@ async function run(args: string[]): Promise<number> {
     try {
       link = await sendRun(server, serialiseRun(info, results));
       print(`Sent to ${link}${info.git?.dirty ? '\n  With uncommitted changes, so --compare server:<branch> will not use it' : ''}`);
+      const failed = results.filter(allFailed).map(({ name }) => name);
+      if (failed.length > 0) printError(`Every run of ${failed.join(', ')} failed, so --compare server:<branch> will use an earlier run`);
     } catch (error) {
       // The model calls are paid for, and the gate must not depend on the server.
       printError(`Could not send the run: ${messageOf(error)}`);
@@ -290,9 +301,13 @@ async function run(args: string[]): Promise<number> {
   if (removed.length > 0) print(`Evals in the saved run and not here: ${removed.join(', ')}`);
   if (noWorse && !flags['allow-removed']) failures.push(...removed.map((name) => `${name}: was in the saved run, and is not here. Use --allow-removed if that is meant`));
 
-  report(markdownReport({ evals: reported, removed, failures: gated ? failures : undefined, baseline, link }));
+  writeReport(flags.markdown, markdownReport({ evals: reported, removed, failures: gated ? failures : undefined, baseline, link }));
 
-  if (!gated) return 0;
+  const nothing = results.length > 0 && results.every(allFailed);
+  if (!gated) {
+    if (nothing) printError('Every run failed, so there is no result');
+    return nothing ? 1 : 0;
+  }
   const look = reported.flatMap(({ result, comparison }) => (comparison?.suspects ?? []).map((suspect) => `${result.name} / ${suspect}`));
   if (noWorse && look.length > 0) print(`Look at these. They could be chance, and could be real:\n  ${look.join('\n  ')}`);
   print(failures.length > 0 ? `Gate failed:\n  ${failures.join('\n  ')}` : 'Gate passed.');

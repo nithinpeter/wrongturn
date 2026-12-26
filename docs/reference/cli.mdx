@@ -33,7 +33,7 @@ Runs every `*.eval.ts` under `evals/`, or under `evals/<path>`. The path can als
 | `--out <file>` | Also save the run to this file |
 | `--compare <file>` | Show what moved since a saved run. `last` is the newest in `.wrongturn/runs/` with the same evals, cases and model. `server:main` is the newest of branch `main` on [your server](../guides/self-hosting.mdx), and `server:<run id>` is that one run. Repeat it to fall back on another when the first cannot be read |
 | `--no-worse` | With `--compare`: exit 1 when a check fell by more than chance explains, a case no longer runs, or one is gone. See [CI](../guides/ci.mdx) |
-| `--allow-removed` | With `--no-worse`: cases and evals of the saved run may be gone |
+| `--allow-removed` | With `--no-worse`: cases, checks and evals of the saved run may be gone |
 | `--markdown <file>` | Write a report for a pull request |
 | `--gate [share]` | Exit 1 when a check's mean is below the share (default 1), a run failed, or an eval had no check that scored |
 
@@ -106,5 +106,5 @@ Scores the rows with a `human` label. Reads `results.json` from the same directo
 | Code | |
 |---|---|
 | 0 | It ran. Without `--gate`, failing scores still exit 0 |
-| 1 | The gate failed, every replay item failed, or something threw |
+| 1 | The gate failed, every run or every replay item failed, or something threw |
 | 2 | The command was wrong: an unknown flag, a bad value, no eval at the path, a `--compare` file it cannot read |

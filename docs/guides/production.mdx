@@ -17,6 +17,8 @@ If you keep nothing yet, store what you send and what comes back. With the AI SD
 npx wrongturn record conversation.json --out evals/support/recordings/late-refund.json
 ```
 
+A recording holds the messages, not other state such as the settings of the user or the fields of a graph. Give those to the harness in the driver.
+
 It takes the last message of the user, everything before it, and the tool calls and the reply that followed. `--turn 2` takes the user's second message. System messages are left out, because the eval should run the prompt you have today.
 
 **The file holds what a customer wrote.** With a [`redact`](../reference/cli.mdx) function in the config, it goes over the messages, calls and reply first. Read the file before you commit it either way.
@@ -66,7 +68,13 @@ Give these cases an eval of their own if your other cases use [fixtures](./fixtu
 
 It will: that is what you are fixing. A call with the same name and input gets the recorded answer. Any other fails with `Not in the recording: findOrder({"id":"FK-2"})`. The agent reads that as a failed tool, and [`cleanCalls`](../concepts/scorers.mdx) reports it, so you never score an answer that was made up.
 
-Three options let more through:
+**A search is worded differently every time.** Name such tools in `inOrder`, and their calls get the recorded results one after the other, whatever they ask for:
+
+```ts
+recordedTools(harness.tools, input, { inOrder: ['searchWeb'] });
+```
+
+Three more options let other calls through:
 
 ```ts
 recordedTools(harness.tools, input, {

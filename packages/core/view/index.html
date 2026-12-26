@@ -348,7 +348,8 @@ async function runsPage() {
     const names = [...new Set(shown.flatMap(values.eval))];
     const one = filters.eval || (names.length === 1 ? names[0] : '');
     list.replaceChildren(...[
-      one ? trend(shown, one) : names.length > 1 && runs.length > 2 && h('p', { class: 'soft' }, 'Choose an eval to see its scores over time.'),
+      // On a server a branch is what was committed to it. Your own machine is where you try things.
+      one ? trend(project ? shown.filter((run) => !run.git?.dirty) : shown, one) : names.length > 1 && runs.length > 2 && h('p', { class: 'soft' }, 'Choose an eval to see its scores over time.'),
       shown.length === 0
         ? h('p', null, 'No run matches.')
         : h('div', { class: 'scroll' }, h('table', null,

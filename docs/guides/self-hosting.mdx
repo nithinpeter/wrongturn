@@ -124,7 +124,7 @@ It never holds inputs or replies. `/activity` shows the latest of them without t
 ## Look after it
 
 - **Back up the database.** Everything is in it, unencrypted by the server: use a database with encryption at rest.
-- **To delete old runs**, set `KEEP_RUNS_DAYS=90`. It counts from the day a run arrived, and also deletes the run you compare with once that is too old. One run can be deleted in the settings of its project.
+- **To delete old runs**, set `KEEP_RUNS_DAYS=90`. It counts from the day a run arrived. A run you compare with for longer can be kept: choose **Keep run** in the settings of its project. One run can be deleted in the settings of its project.
 - **To upgrade**, back up, then `docker compose pull && docker compose up --detach`, or change the version of the image. Upgrade the server before the package. You can go from any release to the newest in one step, and only the newest gets [fixes](https://github.com/nithinpeter/wrongturn/blob/main/SECURITY.md). The tables are brought up to date at the next start. There is no way back but the backup: an older server refuses to start on newer tables.
 - **To restore**, start with an empty database, load the backup, and start the server. For example `pg_dump --format=custom "$DATABASE_URL" > backup.dump`, and `pg_restore --no-owner --dbname "$DATABASE_URL" backup.dump`. Runs, members, keys and sessions are all in it.
 - **To sign someone out**, use `/activity`. Changing `WRONGTURN_PASSWORD` ends every session that was opened with it.

@@ -326,6 +326,7 @@ export async function createApp(options: AppOptions): Promise<Server> {
       settingsPage(name, {
         keys: await store.keys(project),
         members: await store.members(project),
+        kept: await store.keptRuns(project),
         sso: sso !== undefined,
         ...extra,
       });
@@ -396,6 +397,15 @@ export async function createApp(options: AppOptions): Promise<Server> {
         return sendPage(response, 400, await settings({ error: 'There is no run with that id, so nothing was deleted.' }));
       }
       await change(`deleted the run ${id}`);
+      return done();
+    }
+    if (path === 'runs/keep' || path === 'runs/release') {
+      const id = (form.get('id') ?? '').trim();
+      const keep = path === 'runs/keep';
+      if (!(await store.keepRun(project, id, keep))) {
+        return sendPage(response, 400, await settings({ error: 'There is no run with that id.' }));
+      }
+      await change(`${keep ? 'keeps' : 'no longer keeps'} the run ${id}`);
       return done();
     }
     if (path === 'delete') {

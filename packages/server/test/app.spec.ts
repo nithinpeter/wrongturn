@@ -183,6 +183,10 @@ it('hands a baseline to a key that may read, and only the newest that covers the
   ]) {
     await sendRun({ url: origin, key }, JSON.stringify(run));
   }
+  // The newest on main, from the minute the provider was down.
+  const down = on('main', runNamed('run-5', 1));
+  for (const one of down.results[0]!.cases) for (const run of one.runs) Object.assign(run, { error: 'overloaded', scores: [] });
+  await sendRun({ url: origin, key }, JSON.stringify(down));
   const want = { branch: 'main', evals: ['shop'], model: 'production' };
   expect(await fetchBaseline({ url: origin, key: readable }, want)).toMatchObject({ id: 'run-1' });
   await expect(fetchBaseline({ url: origin, key }, want)).rejects.toThrow('can only send');
@@ -208,8 +212,14 @@ it('deletes one run, and runs that are too old', async () => {
   expect(await ids()).toEqual(['run-3', 'run-2']);
   // By when they arrived, whatever a run says of itself.
   await db.query(`UPDATE runs SET received_at = now() - interval '31 days' WHERE id = 'run-2'`);
+  await post('/p/tidy/runs/keep', { id: 'run-2' }, session);
+  expect(await (await fetch(`${origin}/p/tidy/settings`, { headers: session })).text()).toContain('Stop keeping run-2');
+  await new Store(db).deleteOlderThan(30);
+  expect(await ids()).toEqual(['run-3', 'run-2']);
+  await post('/p/tidy/runs/release', { id: 'run-2' }, session);
   await new Store(db).deleteOlderThan(30);
   expect(await ids()).toEqual(['run-3']);
+  expect((await post('/p/tidy/runs/keep', { id: 'gone' }, session)).status).toBe(400);
 });
 
 /** A provider that signs in whoever `email` says, as a real one would after its own login page. */
@@ -371,7 +381,10 @@ it('limits wrong passwords per address, also when they come at once', async () =
 
 it('starts only on tables it knows', async () => {
   // A released migration never changes: add another at the end, and its hash here.
-  expect(MIGRATION_HASHES).toEqual(['b1be641b4cf58201071d2f5be0b889d7864d4fe6b0f6c05a6382a564a881ac9e']);
+  expect(MIGRATION_HASHES).toEqual([
+    'b1be641b4cf58201071d2f5be0b889d7864d4fe6b0f6c05a6382a564a881ac9e',
+    '07616168b1b90f6acb3eedc62d374076a498905352da591ae89ce5245593ef05',
+  ]);
   const lite = new PGlite();
   const own: Database = {
     query: (text, values) => lite.query(text, values),
@@ -379,11 +392,30 @@ it('starts only on tables it knows', async () => {
   };
   await migrate(own);
   await migrate(own);
-  await own.query(`UPDATE migrations SET hash = NULL`);
+  await own.query(`UPDATE migrations SET hash = NULL WHERE version = 1`);
   await expect(migrate(own)).rejects.toThrow('never released');
-  await own.query(`UPDATE migrations SET hash = $1`, [MIGRATION_HASHES[0]]);
+  await own.query(`UPDATE migrations SET hash = $1 WHERE version = 1`, [MIGRATION_HASHES[0]]);
   await own.query('INSERT INTO migrations VALUES (99)');
   await expect(migrate(own)).rejects.toThrow('newer version');
+});
+
+it('upgrades the tables of 0.4.0 and 0.5.0 with what is in them', async () => {
+  const lite = new PGlite();
+  const old: Database = {
+    query: (text, values) => lite.query(text, values),
+    transaction: (work) => lite.transaction((tx) => work({ query: (text, values) => tx.query(text, values) })) as never,
+  };
+  await migrate(old, 1);
+  await old.query(`INSERT INTO projects (name) VALUES ('shop')`);
+  const run = JSON.stringify(runNamed('run-1', 1));
+  await old.query(`INSERT INTO runs (project_id, id, started_at, dirty, summary, data) VALUES (1, 'run-1', now(), false, '{}', $1)`, [run]);
+  await old.query(`INSERT INTO api_keys (project_id, name, hash, prefix) VALUES (1, 'CI', 'abc', 'wt_')`);
+
+  await migrate(old);
+  const store = new Store(old);
+  expect(await store.run(1, 'run-1')).toEqual(JSON.parse(run));
+  expect(await store.projectOfKey('abc')).toMatchObject({ name: 'shop' });
+  expect(await store.keepRun(1, 'run-1', true)).toBe(true);
 });
 
 it('refuses a small upload that would take all the memory, and logs who was refused', async () => {

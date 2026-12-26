@@ -177,17 +177,22 @@ export function readSaved(file: string): SavedRun {
   return saved;
 }
 
+/** An outage leaves results with nothing in them, and nothing can be compared with that. */
+export function allFailed({ cases }: EvalResult): boolean {
+  return cases.every(({ runs }) => runs.every(({ error }) => error !== undefined));
+}
+
 /** Whether a run has at least these cases of an eval, on this model. */
 function hasCases({ results }: SavedRun, wanted: Wanted, model: string): boolean {
   const result = results.find((one) => one.name === wanted.name && one.model === model);
-  return result !== undefined && wanted.cases.every((id) => result.cases.some((one) => one.id === id));
+  return result !== undefined && !allFailed(result) && wanted.cases.every((id) => result.cases.some((one) => one.id === id));
 }
 
-/** Whether a run has all these evals, on this model, over all their cases. */
+/** Whether a run has all these evals, on this model, over all their cases, and something to compare in each. */
 export function covers({ args = [], results }: SavedRun, evals: readonly string[], model: string): boolean {
   return (
     !args.some((arg) => arg === '--case' || arg.startsWith('--case=')) &&
-    evals.every((name) => results.some((result) => result.name === name && result.model === model))
+    evals.every((name) => results.some((result) => result.name === name && result.model === model && !allFailed(result)))
   );
 }
 

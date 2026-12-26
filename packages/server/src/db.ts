@@ -116,6 +116,8 @@ const MIGRATIONS = [
      project text,
      what text NOT NULL
    );`,
+  // 0.5.1. Kept when old runs are deleted.
+  'ALTER TABLE runs ADD COLUMN kept boolean NOT NULL DEFAULT false',
 ];
 
 /** Any number, the same in every copy of the server. */
@@ -126,7 +128,7 @@ const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 export const MIGRATION_HASHES = MIGRATIONS.map(sha256);
 
 /** Brings the tables up to date, or throws: a server on tables it does not know would fail on every page. */
-export async function migrate(db: Database): Promise<void> {
+export async function migrate(db: Database, upTo = MIGRATIONS.length): Promise<void> {
   await db.transaction(async (connection) => {
     // Copies that start together take turns.
     await connection.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK]);
@@ -144,7 +146,7 @@ export async function migrate(db: Database): Promise<void> {
     }
 
     for (const [index, sql] of MIGRATIONS.entries()) {
-      if (index < done.length) continue;
+      if (index < done.length || index >= upTo) continue;
       for (const statement of sql.split(';').filter((part) => part.trim() !== '')) {
         await connection.query(statement);
       }
@@ -389,9 +391,18 @@ export class Store {
     return (await this.#rows('DELETE FROM runs WHERE project_id = $1 AND id = $2 RETURNING id', [project, id])).length > 0;
   }
 
+  /** Keeps a run however old it gets, or stops keeping it. False when there is no such run. */
+  async keepRun(project: number, id: string, kept: boolean): Promise<boolean> {
+    return (await this.#rows('UPDATE runs SET kept = $3 WHERE project_id = $1 AND id = $2 RETURNING id', [project, id, kept])).length > 0;
+  }
+
+  async keptRuns(project: number): Promise<string[]> {
+    return (await this.#rows<{ id: string }>('SELECT id FROM runs WHERE project_id = $1 AND kept ORDER BY id DESC', [project])).map(({ id }) => id);
+  }
+
   /** By when they arrived: that is the server's own clock. */
   async deleteOlderThan(days: number): Promise<number> {
-    const rows = await this.#rows(`DELETE FROM runs WHERE received_at < now() - $1::int * ${DAY} RETURNING id`, [days]);
+    const rows = await this.#rows(`DELETE FROM runs WHERE NOT kept AND received_at < now() - $1::int * ${DAY} RETURNING id`, [days]);
     return rows.length;
   }
 }

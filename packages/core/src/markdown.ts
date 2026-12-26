@@ -50,6 +50,28 @@ function whyLow(result: CaseResult, scorer: string): string {
   return low[0] ? `${low.length} of ${scores.length} fell short. ${quoted(low[0].reason)}` : '';
 }
 
+/** A case with nothing to compare with: what it scores now. */
+function nowLines(one: CaseResult): string[] {
+  const { scorers, errors } = summarise([one]);
+  if (errors.length === one.runs.length) return [`- **${plain(one.id)}**: every run failed. ${quoted(errors[0]?.error ?? '')}`];
+  const low = scorers.filter(({ mean }) => mean < 1);
+  if (low.length === 0 && errors.length === 0) return [`- **${plain(one.id)}**: ${scorers.length > 0 ? `every score is full, over ${one.runs.length} run(s)` : 'no scorer applied to it'}`];
+  return [
+    ...(errors.length > 0 ? [`- **${plain(one.id)}**: ${errors.length} of ${one.runs.length} runs failed. ${quoted(errors[0]!.error)}`] : []),
+    ...low.map(({ name, kind, mean }) => `- **${plain(one.id)}** / ${plain(name)}${kind === 'judge' ? ' (judge)' : ''}: ${percent(mean)}. ${whyLow(one, name)}`),
+  ];
+}
+
+/** A scorer the saved run did not have, and the first reason it gave for a low score. */
+function newScorerLines({ result, comparison }: Required<ReportedEval>): string[] {
+  const shared = result.cases.filter(({ id }) => !comparison.added.includes(id));
+  const known = new Set(comparison.scorersBefore);
+  return summarise(shared).scorers.filter(({ name }) => !known.has(name)).map(({ name, kind, mean }) => {
+    const low = shared.find((one) => one.runs.some((run) => run.scores.some((score) => score.name === name && score.score < 1)));
+    return `- ${plain(name)}${kind === 'judge' ? ' (judge)' : ''}: ${percent(mean)}.${low ? ` **${plain(low.id)}**: ${whyLow(low, name)}` : ''}`;
+  });
+}
+
 function comparedLines({ result, comparison }: Required<ReportedEval>): string[] {
   const caseOf = new Map(result.cases.map((one) => [one.id, one]));
   const real = new Set(comparison.moves.filter((move) => move.real && move.after < move.before).map(({ scorer }) => scorer));
@@ -95,7 +117,17 @@ function comparedLines({ result, comparison }: Required<ReportedEval>): string[]
   }
   if (maybeBetter.length > 0) lines.push('**Looks better.** It could be chance', '', ...capped(maybeBetter.map((one) => `- ${rise(one)}`)), '');
   if (comparison.recovered.length > 0) lines.push(`**Run again without failing:** ${comparison.recovered.map(plain).join(', ')}`, '');
-  if (comparison.edited.length > 0) lines.push(`**The case itself changed** (its input or what it expects): ${comparison.edited.map(plain).join(', ')}`, '');
+  const { edited, added } = comparison;
+  if (comparison.comparedEdited) lines.push('**Every case changed** (its input or what it expects). They are compared all the same.', '');
+  else if (edited.length > 0) {
+    lines.push('**The case itself changed** (its input or what it expects), so it is not compared. It scores now:', '', ...capped(edited.flatMap((id) => nowLines(caseOf.get(id)!))), '');
+  }
+  if (added.length > 0) lines.push('**New cases**', '', ...capped(added.flatMap((id) => nowLines(caseOf.get(id)!))), '');
+  const newScorers = newScorerLines({ result, comparison });
+  if (newScorers.length > 0) lines.push('**New checks and judges**', '', ...capped(newScorers), '');
+  const nowScored = new Set(comparison.after.scorers.map(({ name }) => name));
+  const lost = comparison.before.scorers.filter(({ name }) => !nowScored.has(name));
+  if (lost.length > 0) lines.push(`**Scored before, and not now:** ${lost.map(({ name }) => plain(name)).join(', ')}`, '');
   if (comparison.removed.length > 0) lines.push(`**Cases that were there before, and are not now:** ${comparison.removed.map(plain).join(', ')}`, '');
   if (lines.length === 0) lines.push('Nothing moved by more than chance explains.', '');
   if (maybe.length > 0) {

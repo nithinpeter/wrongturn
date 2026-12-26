@@ -231,3 +231,10 @@ it('answers by input, in any order of keys, one answer after the other', () => {
   const loose = recordedAnswers({ calls }, { same: (name, then, now) => name === 'search' && then.page === now.page });
   expect(loose('search', { q: 'a kettle', page: 1 })).toEqual(['a']);
 });
+
+it('answers a search in order, however it is worded now', () => {
+  const search = (q: string, output: string) => ({ name: 'search', input: { q }, output });
+  const answer = recordedAnswers({ calls: [search('kettle', 'one'), search('red kettle', 'two')] }, { inOrder: ['search'] });
+  expect(['a red kettle', 'kettle', 'kettles'].map((q) => answer('search', { q }))).toEqual(['one', 'one', 'two']);
+  expect(() => answer('pay', {})).toThrow('Not in the recording');
+});

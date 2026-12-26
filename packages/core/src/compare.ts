@@ -31,6 +31,8 @@ export interface Comparison {
   steady: boolean;
   /** Per case and scorer, worst first. */
   changes: ScoreChange[];
+  /** Every scorer of the saved run, also of cases that are gone. */
+  scorersBefore: string[];
   /** Over the cases both runs have. */
   before: Summary;
   after: Summary;
@@ -47,8 +49,13 @@ export interface Comparison {
   unscored: { caseId: string; scorer: string }[];
   /** Checks that did not apply to a case before, though it ran, and now mostly fail in it. */
   newlyLow: { caseId: string; scorer: string; after: number; certain: boolean }[];
-  /** Cases whose input or expectation is not what it was, so that their scores do not compare like with like. */
+  /**
+   * Cases whose input or expectation is not what it was. Their scores are left
+   * out, unless that would leave nothing: then every case is compared as it is.
+   */
   edited: string[];
+  /** Every case changed, so all of them are compared all the same. */
+  comparedEdited: boolean;
   added: string[];
   removed: string[];
 }
@@ -79,6 +86,7 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
     moves: [],
     models: models.before === models.after ? undefined : models,
     canTell: false,
+    scorersBefore: summarise(before.cases).scorers.map(({ name }) => name),
     steady: shared.every(({ id, runs }) => Math.min(runs.length, earlierById.get(id)!.runs.length) >= STEADY),
     changes: [],
     before: summarise(before.cases.filter((result) => laterIds.has(result.id))),
@@ -91,11 +99,15 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
     unscored: [],
     newlyLow: [],
     edited: shared.filter((result) => asked(result) !== asked(earlierById.get(result.id)!)).map(({ id }) => id),
+    comparedEdited: false,
     added: after.cases.filter((result) => !earlierById.has(result.id)).map(({ id }) => id),
     removed: before.cases.filter((result) => !laterIds.has(result.id)).map(({ id }) => id),
   };
+  // An input with today's date in it changes every case, every day.
+  const allEdited = comparison.edited.length === shared.length;
+  comparison.comparedEdited = allEdited && shared.length > 0;
   const ran: Pair[] = [];
-  const scoredBefore = new Set(before.cases.flatMap((result) => [...scoresByScorer(result).keys()]));
+  const scoredBefore = new Set(comparison.scorersBefore);
   const stillScoring = new Set(comparison.after.scorers.map((scorer) => scorer.name));
 
   for (const result of shared) {
@@ -111,11 +123,12 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
     if (failed(result) && !failed(earlier)) comparison.newlyFailing.push(caseId);
     if (!failed(result) && failed(earlier)) comparison.recovered.push(caseId);
 
+    if (!allEdited && comparison.edited.includes(caseId)) continue;
     const scoresNow = scoresByScorer(result);
     const scoresThen = scoresByScorer(earlier);
     for (const [scorer, { kind, scores }] of scoresNow) {
       // A new scorer, or a case that now expects more, was somebody's choice.
-      if (kind !== 'check' || scoresThen.has(scorer) || !scoredBefore.has(scorer) || comparison.edited.includes(caseId)) continue;
+      if (kind !== 'check' || scoresThen.has(scorer) || !scoredBefore.has(scorer) || allEdited) continue;
       const ranBefore = pair.before.filter((one) => one === 1).length;
       const share = mean(scores);
       if (ranBefore === 0 || scores.length < 3 || share > 0.5) continue;
@@ -177,7 +190,7 @@ export function regressions(name: string, { moves, before, after, ran, gone, rem
       : []),
     ...(allowRemoved ? [] : removed.map((caseId) => `${name} / ${caseId}: was in the saved run, and is not here. Use --allow-removed if that is meant`)),
     ...(checks.length === 0 ? [`${name}: no check to compare`] : []),
-    ...checks.filter((scorer) => !now.has(scorer.name)).map((scorer) => `${name} / ${scorer.name}: scored before, and does not now`),
+    ...(allowRemoved ? [] : checks.filter((scorer) => !now.has(scorer.name)).map((scorer) => `${name} / ${scorer.name}: scored before, and does not now. Use --allow-removed if that is meant`)),
     ...moves
       .filter((move) => move.kind === 'check' && move.real && move.after < move.before)
       .map((move) => `${name} / ${move.scorer}: ${percent(move.before)} → ${percent(move.after)}`),

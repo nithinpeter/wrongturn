@@ -7,12 +7,18 @@ What changed for people who use `wrongturn`. The [releases](https://github.com/n
 **New**
 
 - `recordedAgent` runs an agent object, such as a `ToolLoopAgent`, on a recording.
-- The report for a pull request names the cases that got better.
+- `inOrder` answers a tool from a recording whatever it asks for, which a search needs.
+- The report for a pull request names the cases that got better, and shows what new cases, changed cases and new checks score.
+- The server keeps a run you choose when it deletes old ones. The tables are upgraded when it starts.
 
 **Fixed**
 
 - `--no-worse` missed a check that did not apply to a case before and now always fails there.
 - `wrongturn record` read a call as failed when a database had stored `errorText: null` for it.
+- A run in which everything failed is never what others are compared with, and `wrongturn run` exits 1 for it.
+- With `--no-worse`, a case whose input or expectation changed is not compared, and `--allow-removed` also covers checks.
+- `--markdown` also writes a report when an eval file cannot be loaded.
+- Scores over time on the server leave out runs with uncommitted changes.
 - `calls` says when more calls of a tool were made and failed.
 
 ## 0.5.0

@@ -180,6 +180,11 @@ export function readRecording(file: string | URL): Recording {
 export interface AnswerOptions {
   /** Whether a call now asks for the same as a recorded one. By default its input has to be equal. */
   same?: (name: string, recorded: any, now: any) => boolean;
+  /**
+   * Tools whose calls get the recorded answers in order, whatever they ask for.
+   * For a search: a model words it differently every time.
+   */
+  inOrder?: readonly string[];
   /** Answers calls that were not recorded, from your fixtures for example. By default they fail. */
   otherwise?: (name: string, input: any) => unknown;
 }
@@ -197,12 +202,14 @@ function canonical(value: unknown): string {
  */
 export function recordedAnswers(
   { calls }: Pick<Recording, 'calls'>,
-  { same = (_name, recorded, now) => canonical(recorded) === canonical(now), otherwise }: AnswerOptions = {}
+  { same = (_name, recorded, now) => canonical(recorded) === canonical(now), inOrder = [], otherwise }: AnswerOptions = {}
 ): (name: string, input: unknown) => unknown {
   const given = new Set<RecordedCall>();
   return (name, input) => {
-    const matching = calls.filter((call) => call.name === name && same(name, call.input, input));
-    const call = matching.find((one) => !given.has(one)) ?? matching.at(-1);
+    const ofTool = calls.filter((call) => call.name === name);
+    const matching = ofTool.filter((call) => same(name, call.input, input));
+    const next = (from: RecordedCall[]) => from.find((one) => !given.has(one)) ?? from.at(-1);
+    const call = next(matching) ?? (inOrder.includes(name) ? next(ofTool) : undefined);
     if (!call) {
       if (otherwise) return otherwise(name, input);
       throw new Error(`Not in the recording: ${name}(${canonical(input).slice(0, 300)})`);
