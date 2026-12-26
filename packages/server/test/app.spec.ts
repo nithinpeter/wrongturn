@@ -378,3 +378,21 @@ it('starts only on tables it knows', async () => {
   await own.query('INSERT INTO migrations VALUES (99)');
   await expect(migrate(own)).rejects.toThrow('newer version');
 });
+
+it('refuses a small upload that would take all the memory, and logs who was refused', async () => {
+  const events: string[] = [];
+  const [guarded, url] = await start(PASSWORD, { audit: ({ who, what }) => events.push(`${who} ${what}`) });
+  const { key } = await projectWithKey('bomb');
+  const filler = `${'[],'.repeat(5_000_000)}[]`;
+  const run = JSON.stringify({ ...runNamed('run-1', 1), filler: 0 }).replace('"filler":0', `"filler":[${filler}]`);
+  await expect(sendRun({ url, key }, run)).rejects.toThrow('more items');
+  // The same characters as text are nobody's problem.
+  await sendRun({ url, key }, JSON.stringify(runNamed('run-1', 1, '[],"'.repeat(2_000_000))));
+
+  await expect(sendRun({ url, key: 'wt_nope' }, '{}')).rejects.toThrow('not valid');
+  for (let time = 0; time < 3; time++) await expect(sendRun({ url, key }, JSON.stringify(runNamed('run-1', 0)))).rejects.toThrow('cannot be changed');
+  expect(events).toContain('someone was refused: the API key is not valid');
+  const page = await (await fetch(`${origin}/activity`, { headers: await signIn() })).text();
+  expect(page.match(/tried to change a run<\/td>/g)!.length).toBeLessThanOrEqual(2);
+  guarded.close();
+});

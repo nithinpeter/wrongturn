@@ -10,7 +10,7 @@ const name = (longest: number) => z.string().max(longest).regex(/^[^\u0000-\u001
 const count = z.number().nonnegative();
 const reason = z.string();
 
-const usage = z.looseObject({ inputTokens: count, outputTokens: count, cachedInputTokens: count.optional() });
+const usage = z.looseObject({ inputTokens: count, outputTokens: count, cachedInputTokens: count.nullish() });
 
 const stop = z.looseObject({
   name: name(500),
@@ -29,6 +29,7 @@ const caseRun = z.looseObject({
       steps: count,
       tools: z.array(name(500)),
       calls: z.array(stop).optional(),
+      sent: z.array(z.looseObject({ step: count, messages: z.array(z.looseObject({ role: name(100) })) })).optional(),
       usage: usage.optional(),
       modelId: name(200).optional(),
     })

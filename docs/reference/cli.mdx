@@ -53,7 +53,7 @@ export default defineConfig({
 });
 ```
 
-It does not change case ids, categories and the names of fields, and replays do not use it. It finds only what you tell it to look for, so made-up data in the cases is still the safer choice.
+`wrongturn send` applies it as well, so it also covers runs you saved before you had it. Numbers and the names of fields are given to it as text. It does not change case ids and categories, and replays do not use it. It finds only what you tell it to look for, so made-up data in the cases is still the safer choice.
 
 When `WRONGTURN_URL` and `WRONGTURN_API_KEY` are set, the run is also sent to [your server](../guides/self-hosting.mdx).
 

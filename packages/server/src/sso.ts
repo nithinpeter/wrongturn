@@ -80,7 +80,9 @@ export class Sso {
     if (typeof email !== 'string' || !email.includes('@')) throw new Error('The provider sent no email address');
     if (verified === false) throw new Error('The email address is not verified with the provider');
     const { groupsClaim } = this.#settings;
-    const groups = groupsClaim ? claims?.[groupsClaim] : undefined;
-    return { email: email.toLowerCase(), groups: Array.isArray(groups) ? groups.filter((group) => typeof group === 'string') : [] };
+    const groups = groupsClaim ? claims?.[groupsClaim] : [];
+    // Some providers leave it out for someone who is in many.
+    if (groups === undefined) console.warn(`The provider sent no ${groupsClaim} for someone who signed in, so they count as in no group`);
+    return { email: email.toLowerCase(), groups: [groups ?? []].flat().filter((group) => typeof group === 'string') };
   }
 }

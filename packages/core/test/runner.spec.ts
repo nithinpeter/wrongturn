@@ -264,15 +264,15 @@ it('redacts every text after scoring, and before a reporter sees it', async () =
       name: 'private',
       cases: [{ id: 'a', input: { mail: 'maya@acme.com' }, expected: ['maya@acme.com'] }],
       task: async (input: { mail: string }) => ({
-        toolCalls: [{ id: '1', step: 1, name: 'send', input, output: [`to ${input.mail}`] }],
+        toolCalls: [{ id: '1', step: 1, name: 'send', input, output: { [input.mail]: 4111111111111111 } }],
         text: `Sent to ${input.mail}`, steps: 1, finishReason: 'stop', timedOut: false,
       }),
       scorers: [check<{ mail: string }, { text: string }>('Sent', ({ output }) => (output.text.includes('maya@acme.com') ? pass(`to maya@acme.com`) : pass('lost')))],
     }),
-    { redact: (text) => text.replaceAll('maya@acme.com', '[mail]'), reporters: [{ onRun: (...args) => void seen.push(structuredClone(args)) }] }
+    { redact: (text) => text.replaceAll('maya@acme.com', '[mail]').replace('4111111111111111', '[card]'), reporters: [{ onRun: (...args) => void seen.push(structuredClone(args)) }] }
   );
   expect(result.cases[0]!.runs[0]!.scores[0]!.reason).toBe('to [mail]');
-  expect(JSON.stringify([result, seen])).not.toContain('maya@acme.com');
+  expect(JSON.stringify([result, seen])).not.toMatch(/maya@acme.com|4111/);
   expect(JSON.stringify(result)).toContain('Sent to [mail]');
 });
 

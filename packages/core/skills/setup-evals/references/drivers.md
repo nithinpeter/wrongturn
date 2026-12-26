@@ -295,6 +295,16 @@ export function scriptedModel(replies: Reply[], sent: unknown[] = []): MastraLan
 }
 ```
 
+With a real model, `step.request.body` is what went to the provider, as text or as an object. Record its messages as `sent` to see in `wrongturn view` what the model read. The shape is the provider's. For one that takes `messages`:
+
+```ts
+const sent = result.steps.map((step, index) => {
+  const body = step.request?.body as any;
+  const { messages = [] } = typeof body === 'string' ? JSON.parse(body) : (body ?? {});
+  return { step: index + 1, messages: messages.map(({ role, content }: any) => ({ role, content })) };
+});
+```
+
 The mock comes without types. Under `strict`, add a file with `declare module '@mastra/core/test-utils/llm-mock';`.
 
 The model knows a tool by its key in the agent's `tools`, not by its `id`. Set `MASTRA_TELEMETRY_DISABLED=1`.

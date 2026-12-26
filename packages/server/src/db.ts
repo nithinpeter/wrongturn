@@ -262,7 +262,14 @@ export class Store {
   }
 
   async note(who: string, project: string | null, what: string): Promise<void> {
-    await this.#rows('INSERT INTO activity (who, project, what) VALUES ($1, $2, $3)', [who, project, what]);
+    // Once an hour is enough of the same, or anyone with a key could push everything else off the page.
+    await this.#rows(
+      `INSERT INTO activity (who, project, what) SELECT $1::text, $2::text, $3::text WHERE NOT EXISTS (
+         SELECT 1 FROM activity WHERE who = $1 AND project IS NOT DISTINCT FROM $2 AND what = $3
+           AND what LIKE 'was refused%' AND at > now() - interval '1 hour'
+       )`,
+      [who, project, what]
+    );
   }
 
   activity(limit: number): Promise<Activity[]> {

@@ -95,7 +95,10 @@ function gitState(): GitState | undefined {
     return {
       commit: git('rev-parse', 'HEAD'),
       branch: branch === 'HEAD' ? branchInCi() : branch,
-      dirty: git('status', '--porcelain') !== '',
+      // New files matter only if they are evals: other code runs because a file that is tracked was changed.
+      dirty:
+        git('status', '--porcelain', '--untracked-files=no') !== '' ||
+        git('ls-files', '--others', '--exclude-standard', '--', '*.eval.ts') !== '',
     };
   } catch {
     return undefined;

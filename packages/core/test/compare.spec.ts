@@ -92,3 +92,10 @@ it('says when a case expects something else than before', () => {
   after.cases[1]!.expected = {};
   expect(compareResults(before, after).edited).toEqual(['b']);
 });
+
+it('points at a large drop in one case that it cannot be sure of', () => {
+  const steady = { b: [1, 1, 1, 1, 1], c: [1, 1, 1, 1, 1] };
+  const comparison = compareResults(result({ a: [1, 1, 1, 1, 1], ...steady }, 1), result({ a: [1, 0, 0, 0, 1], ...steady }, 1));
+  expect(regressions('shop', comparison)).toEqual([]);
+  expect(comparison.suspects).toEqual(['a / Holds: 100% → 40%']);
+});

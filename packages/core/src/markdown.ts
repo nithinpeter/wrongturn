@@ -72,6 +72,7 @@ function comparedLines({ result, comparison }: Required<ReportedEval>): string[]
   if (gone.length > 0) lines.push('**No longer run**', '', ...capped(gone.map(failedRun)), '');
   if (sometimes.length > 0) lines.push('**Failed to run at least once**', '', ...capped(sometimes.map(failedRun)), '');
   if (worse.length > 0) lines.push('**Got worse**', '', ...capped(worse), '');
+  if (comparison.suspects.length > 0) lines.push('**Look at these.** They could be chance, and could be real', '', ...capped(comparison.suspects.map((one) => `- ${plain(one)}`)), '');
   if (better.length > 0) {
     lines.push('**Got better**', '', ...better.map(({ scorer, before, after }) => `- ${plain(scorer)}: ${percent(before)} → ${percent(after)}`), '');
   }

@@ -97,7 +97,7 @@ export function traceOf(...traces: AgentTrace[]): RunTrace {
   if (usages.length > 0) {
     run.usage = {
       inputTokens: total((usage) => usage.inputTokens),
-      cachedInputTokens: total((usage) => usage.cachedInputTokens),
+      cachedInputTokens: total((usage) => usage.cachedInputTokens ?? 0),
       outputTokens: total((usage) => usage.outputTokens),
     };
   }

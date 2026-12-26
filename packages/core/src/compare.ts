@@ -36,6 +36,8 @@ export interface Comparison {
   after: Summary;
   /** The share of runs that did not throw. */
   ran: Omit<Move, 'scorer' | 'kind'>;
+  /** Large drops in one case that are not certain enough to fail a gate, in words. */
+  suspects: string[];
   /** Cases that ran at least half of the time, and now never do in five tries or more. */
   gone: string[];
   /** Cases that failed to run in one of the two and not in the other. */
@@ -80,6 +82,7 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
     before: summarise(before.cases.filter((result) => laterIds.has(result.id))),
     after: summarise(shared),
     ran: { before: 1, after: 1, real: false },
+    suspects: [],
     gone: [],
     newlyFailing: [],
     recovered: [],
@@ -98,6 +101,9 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
     const pair = { before: finished(earlier), after: finished(result) };
     ran.push(pair);
     if (mean(pair.before) >= 0.5 && pair.after.length >= STEADY && mean(pair.after) === 0) comparison.gone.push(caseId);
+    else if (pair.after.length >= 3 && mean(pair.before) - mean(pair.after) >= 0.5) {
+      comparison.suspects.push(`${caseId}: ${percent(mean(pair.before))} of its runs finished, and now ${percent(mean(pair.after))}`);
+    }
     if (failed(result) && !failed(earlier)) comparison.newlyFailing.push(caseId);
     if (!failed(result) && failed(earlier)) comparison.recovered.push(caseId);
 
@@ -124,6 +130,13 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
   if (ran.length > 0) {
     const [was, is] = [ran.flatMap(({ before: runs }) => runs), ran.flatMap(({ after: runs }) => runs)].map(mean);
     comparison.ran = { before: was!, after: is!, real: isReal(ran) };
+  }
+  const certain = new Set(comparison.moves.filter(({ real }) => real).map(({ scorer }) => scorer));
+  for (const { caseId, scorer, kind, before: was, after: is } of comparison.changes) {
+    const repeats = after.cases.find(({ id }) => id === caseId)!.runs.length;
+    if (kind === 'check' && repeats >= 3 && was - is >= 0.5 && !certain.has(scorer)) {
+      comparison.suspects.push(`${caseId} / ${scorer}: ${percent(was)} → ${percent(is)}`);
+    }
   }
   comparison.canTell = [...pairs.values()].some(({ kind, pairs: scored }) => kind === 'check' && canTell(scored));
 

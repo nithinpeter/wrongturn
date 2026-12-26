@@ -21,6 +21,7 @@ import {
   sheetIn,
   writeReplay,
 } from './replay.js';
+import { redactResults } from './redact.js';
 import { runEval } from './runner.js';
 import {
   describeRun,
@@ -264,7 +265,7 @@ async function run(args: string[]): Promise<number> {
     if (info.ci && !info.git?.branch) printError('The branch is not known, so this run cannot be found with --compare server:<branch>. Set WRONGTURN_BRANCH');
     try {
       link = await sendRun(server, serialiseRun(info, results));
-      print(`Sent to ${link}`);
+      print(`Sent to ${link}${info.git?.dirty ? '\n  With uncommitted changes, so --compare server:<branch> will not use it' : ''}`);
     } catch (error) {
       // The model calls are paid for, and the gate must not depend on the server.
       printError(`Could not send the run: ${messageOf(error)}`);
@@ -282,6 +283,8 @@ async function run(args: string[]): Promise<number> {
   report(markdownReport({ evals: reported, removed, failures: gated ? failures : undefined, baseline, link }));
 
   if (!gated) return 0;
+  const look = reported.flatMap(({ result, comparison }) => (comparison?.suspects ?? []).map((suspect) => `${result.name} / ${suspect}`));
+  if (noWorse && look.length > 0) print(`Look at these. They could be chance, and could be real:\n  ${look.join('\n  ')}`);
   print(failures.length > 0 ? `Gate failed:\n  ${failures.join('\n  ')}` : 'Gate passed.');
   return failures.length > 0 ? 1 : 0;
 }
@@ -354,10 +357,12 @@ async function send(args: string[]): Promise<number> {
   for (const { file, run } of runs) {
     if (!run.id) throw new UsageError(`${file} was saved before runs had an id, so it cannot be sent`);
   }
+  const { redact } = await loadConfig();
   let failed = 0;
   for (const { file, run } of runs) {
     try {
-      print(`${file}: ${await sendRun(server, JSON.stringify(run))}`);
+      const sent = redact ? { ...run, results: redactResults(run.results, redact) } : run;
+      print(`${file}: ${await sendRun(server, JSON.stringify(sent))}`);
     } catch (error) {
       failed += 1;
       printError(`${file}: ${messageOf(error)}`);

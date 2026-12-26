@@ -112,5 +112,5 @@ It never holds inputs or replies. `/activity` shows the latest of them without t
 - **To upgrade**, back up, pull the repository and build again. The tables are brought up to date at the next start. There is no way back but the backup: an older server refuses to start on newer tables.
 - **To restore**, start with an empty database, load the backup, and start the server. For example `pg_dump --format=custom "$DATABASE_URL" > backup.dump`, and `pg_restore --no-owner --dbname "$DATABASE_URL" backup.dump`. Runs, members, keys and sessions are all in it.
 - **To sign someone out**, use `/activity`. Changing `WRONGTURN_PASSWORD` ends every session that was opened with it.
-- **How much it takes**: a run of up to 20 MB, or 80 MB before compression. There is no limit on how many runs a key sends.
+- **How much it takes**: a run of up to 10 MB, or 50 MB before compression. It works on one run at a time, and needs 1 GB of memory for the largest. There is no limit on how many runs a key sends.
 - **What it connects to**: the database, and your provider when someone signs in. It sends nothing anywhere else.

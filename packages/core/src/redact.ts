@@ -1,14 +1,20 @@
 import { readable } from './readable.js';
-import type { CaseResult, CaseRun } from './types.js';
+import type { CaseResult, CaseRun, EvalResult } from './types.js';
 
 /** Changes one text, and returns it unchanged when there is nothing to hide. */
 export type Redact = (text: string) => string;
 
 function inside(value: unknown, redact: Redact): unknown {
   if (typeof value === 'string') return redact(value);
+  if (typeof value === 'number') {
+    // A card or an account can be a number too.
+    const text = String(value);
+    const changed = redact(text);
+    return changed === text ? value : changed;
+  }
   if (Array.isArray(value)) return value.map((item) => inside(item, redact));
   if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, inside(item, redact)]));
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [redact(key), inside(item, redact)]));
 }
 
 /** As it would be saved, so that no text hides in a class or a getter. */
@@ -41,6 +47,14 @@ export function redactRun(run: CaseRun, redact: Redact): CaseRun {
     scores: run.scores.map((score) => ({ ...score, reason: redact(score.reason) })),
     ...(run.unjudged && { unjudged: run.unjudged.map((one) => ({ ...one, reason: redact(one.reason) })) }),
   };
+}
+
+/** For runs that were saved without it. */
+export function redactResults(results: EvalResult[], redact: Redact): EvalResult[] {
+  return results.map((result) => ({
+    ...result,
+    cases: result.cases.map((one) => ({ ...redactCase(one, redact), runs: one.runs.map((run) => redactRun(run, redact)) })),
+  }));
 }
 
 export function redactCase(result: CaseResult, redact: Redact): CaseResult {

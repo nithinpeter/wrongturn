@@ -148,7 +148,7 @@ ${problem(error)}
 ${shown}
 <h2>API keys</h2>
 <p>A key can send runs to this project. CI also needs to read them, to compare a pull request with <code>server:main</code>.</p>
-<p>As soon as one key makes baselines, only runs sent with such a key are compared with. Give it to the job on your main branch and to nothing else, so that a pull request cannot send the run it is compared with.</p>
+<p>As soon as one key makes baselines, only runs sent with such a key are compared with, so run the evals on your main branch once right after. Give it to the job on your main branch and to nothing else, so that a pull request cannot send the run it is compared with.</p>
 ${keys.length > 0 && list}
 <form class="row" method="post" action="/p/${project}/keys">
 <label>Name <input name="name" placeholder="CI" maxlength="60" required></label>

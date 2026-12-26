@@ -60,6 +60,8 @@ It also exits 1 when a case or an eval of the saved run is gone, because removin
 | One check in one case went from always to never | 8% | 97% | 99% |
 | One check in one case fell to 50% | 1% | 5% | 9% |
 
+A large drop in one case that is not certain is listed under "Look at these", and fails nothing.
+
 So use 5 repeats as the least, more cases for what matters most, and scripted models with `--gate` for what must never break. With 20 cases, a check that falls to 70% everywhere is found 87% of the time at 5 repeats.
 
 The saved run can come from three places:

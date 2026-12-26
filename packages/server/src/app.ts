@@ -9,12 +9,13 @@ import { BY_PASSWORD, newApiKey, Password, type Person, personOf, Seal, sha256 }
 import { type Access, type Database, migrate, Store } from './db.js';
 import { activityPage, loginPage, messagePage, type NewKey, projectsPage, settingsPage } from './pages.js';
 import { type Attempt, Sso, type SsoSettings } from './sso.js';
+import { hasTooManyParts, oneAtATime } from './unpack.js';
 import { checkRun } from './validate.js';
 
 const MAX_FORM_BYTES = 10_000;
 /** As sent, and unpacked. A run of 33 cases is about 0.3 MB. */
-const MAX_RUN_BYTES = 20_000_000;
-const MAX_UNPACKED_BYTES = 80_000_000;
+const MAX_RUN_BYTES = 10_000_000;
+const MAX_UNPACKED_BYTES = 50_000_000;
 const LISTED_RUNS = 500;
 const LISTED_ACTIVITY = 500;
 const SSO_ATTEMPT_MS = 10 * 60 * 1000;
@@ -55,13 +56,14 @@ async function readBody(request: IncomingMessage, limit: number): Promise<Buffer
   return Buffer.concat(chunks);
 }
 
-async function readRun(request: IncomingMessage): Promise<SavedRun> {
-  let body = await readBody(request, MAX_RUN_BYTES);
-  if (request.headers['content-encoding'] === 'gzip') {
-    body = await promisify(gunzip)(body, { maxOutputLength: MAX_UNPACKED_BYTES }).catch(() => {
-      throw new HttpError(400, 'Could not unpack the run, or it is too large');
+async function unpackRun(sent: Buffer, encoding: string | undefined): Promise<SavedRun> {
+  let body = sent;
+  if (encoding === 'gzip') {
+    body = await promisify(gunzip)(sent, { maxOutputLength: MAX_UNPACKED_BYTES }).catch(() => {
+      throw new HttpError(400, `Could not unpack the run, or it is larger than ${MAX_UNPACKED_BYTES / 1_000_000} MB`);
     });
   }
+  if (hasTooManyParts(body)) throw new HttpError(413, 'The run has more items than this server takes');
 
   let run: unknown;
   try {
@@ -134,6 +136,8 @@ export async function createApp(options: AppOptions): Promise<Server> {
   const store = new Store(db);
   const sso = ssoSettings && new Sso(ssoSettings);
   const secret = await store.setting('secret', randomBytes(32).toString('hex'));
+  /** For work that holds a whole run in memory. */
+  const inTurn = oneAtATime();
   const password = new Password(options.password);
   const seal = new Seal(secret);
   /** Sessions made with another password than today's are over. */
@@ -193,7 +197,10 @@ export async function createApp(options: AppOptions): Promise<Server> {
   async function projectOfKey(request: IncomingMessage) {
     const key = request.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
     const project = key && (await store.projectOfKey(sha256(key)));
-    if (!project) throw new HttpError(401, 'The API key is not valid. It may have been revoked, or have expired');
+    if (!project) {
+      seen(request, 'someone', null, 'was refused: the API key is not valid');
+      throw new HttpError(401, 'The API key is not valid. It may have been revoked, or have expired');
+    }
     return project;
   }
 
@@ -201,10 +208,11 @@ export async function createApp(options: AppOptions): Promise<Server> {
   async function sendBaseline(request: IncomingMessage, response: ServerResponse, query: URLSearchParams): Promise<void> {
     const project = await projectOfKey(request);
     if (!project.canRead) {
+      seen(request, `key ${project.key}`, project.name, 'was refused: the key cannot read runs');
       throw new HttpError(403, `This key can only send runs. Make one that can also read them in the settings of ${project.name}`);
     }
     const [branch, model, evals] = [query.get('branch') ?? '', query.get('model') ?? 'production', query.getAll('eval')];
-    const run = await store.baseline(project.id, branch, evals, model);
+    const run = await inTurn(() => store.baseline(project.id, branch, evals, model));
     if (!run) {
       throw new HttpError(404, `${project.name} has no run of ${evals.join(', ')} on branch ${branch} with model ${model} to compare with. Run the evals there first, without uncommitted changes, and with a key that makes baselines if the project has one`);
     }
@@ -215,15 +223,19 @@ export async function createApp(options: AppOptions): Promise<Server> {
   async function receiveRun(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const project = await projectOfKey(request);
 
-    const run = await readRun(request);
-    const outcome = await store.addRun(project.id, run, project);
+    const body = await readBody(request, MAX_RUN_BYTES);
+    const { id, outcome } = await inTurn(async () => {
+      const run = await unpackRun(body, request.headers['content-encoding']);
+      return { id: run.id, outcome: await store.addRun(project.id, run, project) };
+    });
     if (outcome === 'too large') throw new HttpError(413, 'The run has too many evals, scorers or long names to list');
     if (outcome === 'differs') {
-      await note(request, `key ${project.key}`, project.name, `was refused: tried to change the run ${run.id}`);
+      seen(request, `key ${project.key}`, project.name, `was refused a change of the run ${id}`);
+      await note(request, `key ${project.key}`, project.name, `was refused: tried to change a run`);
       throw new HttpError(409, 'Another run with this id is there already, and runs cannot be changed');
     }
-    if (outcome === 'added') seen(request, `key ${project.key}`, project.name, `sent the run ${run.id}`);
-    sendJson(response, outcome === 'added' ? 201 : 200, { path: `/p/${project.name}/run/${run.id}` });
+    if (outcome === 'added') seen(request, `key ${project.key}`, project.name, `sent the run ${id}`);
+    sendJson(response, outcome === 'added' ? 201 : 200, { path: `/p/${project.name}/run/${id}` });
   }
 
   async function signIn(request: IncomingMessage, response: ServerResponse, next: string): Promise<void> {
@@ -297,7 +309,10 @@ export async function createApp(options: AppOptions): Promise<Server> {
     const access: Access | undefined =
       project === undefined ? undefined : isAdmin(person) ? 'manage' : await store.access(project, person.names);
     // The same answer for both, so that nobody learns the names of others' projects.
-    if (project === undefined || !access) throw new HttpError(404, 'There is no such project, or you are not a member of it');
+    if (project === undefined || !access) {
+      seen(request, person.who, name, 'was refused: no such project, or not a member');
+      throw new HttpError(404, 'There is no such project, or you are not a member of it');
+    }
 
     const change = (what: string) => note(request, person.who, name, what);
     const settings = async (extra: { created?: NewKey; error?: string } = {}) =>
@@ -308,7 +323,9 @@ export async function createApp(options: AppOptions): Promise<Server> {
         ...extra,
       });
     const forManagers = () => {
-      if (access !== 'manage') throw new HttpError(403, 'Only managers of this project can do that');
+      if (access === 'manage') return;
+      seen(request, person.who, name, 'was refused: not a manager');
+      throw new HttpError(403, 'Only managers of this project can do that');
     };
 
     if (request.method === 'GET') {
@@ -319,7 +336,7 @@ export async function createApp(options: AppOptions): Promise<Server> {
       }
       // The address that is shared. It survives a company's sign-in page, which drops what is after a `#`.
       if (path.startsWith('run/')) return redirect(response, `/p/${name}/#/run/${encodeURIComponent(path.slice('run/'.length))}`);
-      const found = path.startsWith('api/') ? await viewerApi(project, path.slice('api/'.length), query) : undefined;
+      const found = path.startsWith('api/') ? await inTurn(() => viewerApi(project, path.slice('api/'.length), query)) : undefined;
       if (found !== undefined) {
         seen(request, person.who, name, `read ${path.slice('api/'.length)} ${['id', 'before', 'after'].flatMap((field) => query.get(field) ?? []).join(' ')}`.trim());
         return sendJson(response, 200, found);
@@ -392,7 +409,10 @@ export async function createApp(options: AppOptions): Promise<Server> {
   }
 
   async function createProject(request: IncomingMessage, response: ServerResponse, person: Person): Promise<void> {
-    if (!mayMakeProjects(person)) throw new HttpError(403, 'Ask an admin to make projects');
+    if (!mayMakeProjects(person)) {
+      seen(request, person.who, null, 'was refused: may not make projects');
+      throw new HttpError(403, 'Ask an admin to make projects');
+    }
     const form = new URLSearchParams((await readBody(request, MAX_FORM_BYTES)).toString('utf8'));
     const name = (form.get('name') ?? '').trim();
     const error = !PROJECT_NAME.test(name)
@@ -435,6 +455,7 @@ export async function createApp(options: AppOptions): Promise<Server> {
     }
 
     if (route === 'POST /logout') {
+      seen(request, person.who, null, 'signed out');
       await store.endSession(sha256(cookie(request, SESSION)!));
       setCookie(request, response, SESSION, '', 0);
       return redirect(response, '/login');
