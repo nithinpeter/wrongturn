@@ -23,7 +23,7 @@ Runs every `*.eval.ts` under `evals/`, or under `evals/<path>`. The path can als
 
 | Flag | |
 |---|---|
-| `--case <text>` | Only cases whose id or category contains it, ignoring case |
+| `--case <text>` | Only cases whose id or category contains it, ignoring case. Repeat it for more |
 | `--runs <n>` | Repeat each case, one after another. Overrides the eval's `runs` |
 | `--model <id>` | Passed to the task as `modelId`. Without it the task gets undefined and uses production's model |
 | `--judge-model <id>` | Passed to the config's `judge` |
@@ -31,14 +31,15 @@ Runs every `*.eval.ts` under `evals/`, or under `evals/<path>`. The path can als
 | `--local` | Leave the configured reporters out, and do not send the run |
 | `--no-save` | Do not add this run to `.wrongturn/runs/` |
 | `--out <file>` | Also save the run to this file |
-| `--compare <file>` | Show what moved since a saved run |
+| `--compare <file>` | Show what moved since a saved run. `last` is the newest in `.wrongturn/runs/` |
+| `--max-drop <share>` | With `--compare`: exit 1 when a check's mean fell by more than this, or a case no longer runs. `0` allows no drop |
 | `--gate [share]` | Exit 1 when a check's mean is below the share (default 1), a run failed, or an eval had no check that scored |
 
 Every eval file is loaded before the first one runs, so a broken file costs no model calls.
 
 ### Saved runs
 
-Each run is saved to `.wrongturn/runs/<id>.json`, after each eval. The file holds every input, output, tool call and score, with the flags, the commit, the branch, and whether there were uncommitted changes.
+Each run is saved to `.wrongturn/runs/<id>.json`, after each eval. The file holds every input, output, tool call and score, with the flags, git's `user.name`, the commit, the branch, and whether there were uncommitted changes.
 
 **It can hold customer data.** The directory ignores itself in git, but the files stay on your disk until you delete them. Turn saving off with `--no-save`, or with `save: false` in the config. `--out` still writes its file.
 

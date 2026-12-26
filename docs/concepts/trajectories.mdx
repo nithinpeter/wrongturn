@@ -21,7 +21,13 @@ interface AgentTrace {
 
 A call the schema rejected is recorded with its issues, such as `reason: Invalid option`. A call that threw is recorded with its message.
 
-Outputs are copied as the model saw them. A stand-in that later changes the same object does not rewrite the trace.
+Outputs are copied as the tool returned them. A stand-in that later changes the same object does not rewrite the trace. With `toModelOutput`, the model read something shorter than what is recorded.
+
+If your harness is an agent object, such as the SDK's `ToolLoopAgent`, pass it with what its `generate` takes. You get the same trace, from the agent as you ship it:
+
+```ts
+runAgent(supportAgent, { prompt: input.message, options: { customer: input.customer } });
+```
 
 ## Set a timeout
 
@@ -54,7 +60,7 @@ Copy that state when you return it, as in `refunds: [...shop.refunds]`. A call a
   · refund inside the window     3.2s  4 steps in   2.4k out  0.1k  listOrders→readArticle→issueRefund
 ```
 
-The tools in order are the quickest way to see that something is off: a tool called twice, a document nobody needed, a lookup that never happened.
+An arrow is a new step, and `searchOrders+readArticle` are two calls in one step. The tools in order are the quickest way to see that something is off: a tool called twice, a document nobody needed, a lookup that never happened.
 
 **Compare steps and tokens between runs, not seconds.** Provider latency can vary by half between identical runs. Steps and tokens move when your harness does.
 

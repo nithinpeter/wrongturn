@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 import { type Comparison, compareResults } from './compare.js';
 import type { RunInfo, SavedRun } from './saved-run.js';
-import { summarise, type Summary } from './summary.js';
+import { modelOf, summarise, type Summary } from './summary.js';
 
 export { isSavedRun, type RunInfo, type SavedRun } from './saved-run.js';
 
@@ -24,7 +24,7 @@ export function listed({ results, ...info }: SavedRun): ListedRun {
     ...info,
     evals: results.map((result) => ({
       name: result.name,
-      model: result.model,
+      model: modelOf(result),
       cases: result.cases.length,
       runs: result.cases.reduce((sum, { runs }) => sum + runs.length, 0),
       failedCases: failedCases(result),

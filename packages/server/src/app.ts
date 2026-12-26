@@ -15,6 +15,8 @@ const MAX_RUN_BYTES = 20_000_000;
 const MAX_UNPACKED_BYTES = 80_000_000;
 const LISTED_RUNS = 200;
 const PROJECT_NAME = /^[a-z0-9]([a-z0-9-]{0,58}[a-z0-9])?$/;
+/** Where signing in may lead: this server's own pages. */
+const NEXT = /^\/p\/[a-z0-9-]+\/(settings)?$/;
 const RUN_ID = /^[\w.-]{1,100}$/;
 
 /** Like the viewer's, for pages that have forms and no script. */
@@ -125,7 +127,7 @@ export async function createApp({ db, password }: { db: Database; password: stri
     sendJson(response, 201, { path: `/p/${project.name}/#/run/${encodeURIComponent(run.id)}` });
   }
 
-  async function signIn(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  async function signIn(request: IncomingMessage, response: ServerResponse, next: string): Promise<void> {
     if (sessions.blocked()) {
       return sendPage(response, 429, loginPage('Too many wrong passwords. Wait a minute and try again.'));
     }
@@ -135,7 +137,8 @@ export async function createApp({ db, password }: { db: Database; password: stri
     }
     const { token, maxAge } = sessions.create();
     setSession(request, response, token, maxAge);
-    redirect(response, '/');
+    // The browser adds what was after the `#`.
+    redirect(response, NEXT.test(next) ? next : '/');
   }
 
   /** What the viewer's page asks for. */
@@ -221,11 +224,11 @@ export async function createApp({ db, password }: { db: Database; password: stri
     if (request.method !== 'GET' && request.method !== 'POST') throw new HttpError(405, 'That cannot be done here');
     if (request.method === 'POST' && !fromHere(request)) throw new HttpError(403, 'That form came from another site');
     if (route === 'GET /login') return sendPage(response, 200, loginPage());
-    if (route === 'POST /login') return signIn(request, response);
+    if (route === 'POST /login') return signIn(request, response, url.searchParams.get('next') ?? '');
 
     if (!sessions.valid(cookie(request, SESSION))) {
       if (pathname.includes('/api/')) throw new HttpError(401, 'Sign in first');
-      return redirect(response, '/login');
+      return redirect(response, NEXT.test(pathname) ? `/login?next=${encodeURIComponent(pathname)}` : '/login');
     }
 
     if (route === 'POST /logout') {

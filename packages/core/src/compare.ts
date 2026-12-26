@@ -1,4 +1,4 @@
-import { mean, ROUNDING, scoresByScorer, summarise, type Summary } from './summary.js';
+import { mean, percent, ROUNDING, scoresByScorer, summarise, type Summary } from './summary.js';
 import type { CaseResult, EvalResult, ScorerKind } from './types.js';
 
 export interface ScoreChange {
@@ -68,4 +68,22 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
 
   comparison.changes.sort((a, b) => a.after - a.before - (b.after - b.before));
   return comparison;
+}
+
+/**
+ * Why `after` is worse than `before`, or an empty list. For agents that never
+ * pass every check: it asks for no more than the saved run had. Only checks count.
+ */
+export function regressions(name: string, { before, after, newlyFailing }: Comparison, allowed: number): string[] {
+  const now = new Map(after.scorers.map((scorer) => [scorer.name, scorer.mean]));
+  const failures = newlyFailing.map((caseId) => `${name} / ${caseId}: ran before, and does not now`);
+
+  for (const { name: scorer, kind, mean: was } of before.scorers) {
+    if (kind !== 'check') continue;
+    const is = now.get(scorer);
+    if (is === undefined) failures.push(`${name} / ${scorer}: scored before, and does not now`);
+    else if (was - is > allowed + ROUNDING) failures.push(`${name} / ${scorer}: ${percent(was)} → ${percent(is)}`);
+  }
+  if (before.scorers.every(({ kind }) => kind !== 'check')) failures.push(`${name}: no check to compare`);
+  return failures;
 }

@@ -6,9 +6,9 @@ description: Save a run before you change the harness, compare afterwards, and g
 ## While you work
 
 ```bash
-wrongturn run support --runs 3 --out .wrongturn/before.json
+wrongturn run support --runs 3
 # change the harness
-wrongturn run support --runs 3 --compare .wrongturn/before.json
+wrongturn run support --runs 3 --compare last
 ```
 
 ```text
@@ -21,7 +21,7 @@ support, compared with the saved run (cases both have):
 
 Only cases in both runs are compared, so adding a case does not move the numbers. Runs that failed have no scores, so they are counted and listed on their own lines. Paste the output in the pull request: it is the evidence for the change.
 
-`--out` gives the run a name you can remember. Every run is also saved to `.wrongturn/runs/`, and `--compare` reads those files too. They hold every input, reply and tool call: run `npx wrongturn view` to see why a case failed. To keep them off your disk, see [Saved runs](../reference/cli.mdx).
+Every run is saved to `.wrongturn/runs/`, and `--compare` takes any of those files. To keep comparing with the same one while you try things, save it under a name with `--out`. They hold every input, reply and tool call: run `npx wrongturn view` to see why a case failed. To keep them off your disk, see [Saved runs](../reference/cli.mdx).
 
 ## In CI
 
@@ -37,6 +37,16 @@ on:
 ```
 
 `--gate 0.9` exits 1 when any check's mean is below 90%, or when a task threw. It never looks at judges. `--gate` alone asks for 100%, which suits scripted models and clear-cut cases. A gate also fails for any eval in which no check scored anything, such as one with only judges.
+
+### When 100% is not realistic
+
+A real model rarely passes every check, and a fixed share is hard to pick. Ask that it got no worse instead:
+
+```bash
+wrongturn run --runs 5 --no-judge --compare evals/baseline.json --max-drop 0.1
+```
+
+This exits 1 when a check's mean fell by more than 10 points, or a case that ran no longer does. Make the baseline with `--out evals/baseline.json` and commit it, if its inputs and replies may be in your repository. Allow for noise: with 5 repeats of 4 cases, one flip moves a mean by 5 points.
 
 **Run evals when the harness changes, not on every deploy.** A provider having a bad minute should not block an unrelated fix. Never run them in the request path.
 

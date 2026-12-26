@@ -95,7 +95,7 @@ npx wrongturn run <agent> --model scripted --gate --out .wrongturn/first.json
 - **On Bun**, use `bunx --bun wrongturn run ...`. Plain `bunx` and `bun run` use Node, which cannot load `bun:` modules.
 - **Keys** are read from `.env` only. For another file: `node --env-file=.env.local node_modules/wrongturn/bin/wrongturn.js run ...`. Never print a key. Keys can also switch on tools and paid calls that you did not expect.
 - **Real models cost money.** Say how many calls the run makes and ask before you start one.
-- If the agent's own logs bury the results, silence `console.log` in the driver, not in the agent.
+- If the agent's own logs bury the results, silence `console.log` in the driver, not in the agent. wrongturn's own output is not affected.
 - `evals/` may be outside the project's `tsconfig.json`, or inside one with older settings. Typecheck it all the same, with a temporary config that extends the project's and includes `evals`.
 
 ## 6. See it fail

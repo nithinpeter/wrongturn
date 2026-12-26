@@ -125,6 +125,13 @@ export function gateFailures(results: readonly EvalResult[], minimum: number): s
   });
 }
 
+/** The model to show: the override, or what production turned out to use. */
+export function modelOf({ model, cases }: EvalResult): string {
+  if (model !== 'production') return model;
+  const used = new Set(cases.flatMap(({ runs }) => runs.flatMap(({ trace }) => trace?.modelId ?? [])));
+  return used.size > 0 ? `${[...used].join(', ')} (production)` : model;
+}
+
 export function percent(share: number): string {
   return `${Number((share * 100).toFixed(1))}%`;
 }

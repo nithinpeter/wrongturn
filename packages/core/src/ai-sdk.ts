@@ -16,7 +16,29 @@ import { fail, pass } from './define.js';
 import { messageOf } from './message-of.js';
 import type { AgentTrace, Judge, TokenUsage, ToolCall } from './types.js';
 
-export type AgentRequest<Tools extends ToolSet> = Parameters<typeof generateText<Tools>>[0];
+/** What `runtimeContext` may be. */
+type Context = NonNullable<Parameters<typeof generateText>[0]['runtimeContext']>;
+
+export type AgentRequest<Tools extends ToolSet, RuntimeContext extends Context = Context> = Parameters<
+  typeof generateText<Tools, RuntimeContext>
+>[0];
+
+/** An agent object, such as the SDK's `ToolLoopAgent`. */
+export interface AgentLike<Call> {
+  generate(call: Call): PromiseLike<{ text: string }>;
+}
+
+/** What the recorder listens to. Any of them may be there already. */
+type Callbacks = Pick<
+  AgentRequest<ToolSet>,
+  | 'timeout'
+  | 'onToolExecutionStart'
+  | 'experimental_onToolCallStart'
+  | 'onToolExecutionEnd'
+  | 'experimental_onToolCallFinish'
+  | 'onStepEnd'
+  | 'onStepFinish'
+>;
 
 const JUDGE_TIMEOUT_MS = 300_000;
 
@@ -54,11 +76,26 @@ function isTimeout(error: unknown): boolean {
 
 /**
  * Runs one agent turn over what a production harness builds and records the
- * path it took. Takes everything `generateText` takes. With a `timeout`, a run
- * that is cut off returns what it did until then.
+ * path it took. Takes everything `generateText` takes, or an agent object and
+ * what its `generate` takes. With a `timeout`, a run that is cut off returns
+ * what it did until then.
  */
-export async function runAgent<Tools extends ToolSet>(
-  request: AgentRequest<Tools>
+export function runAgent<Tools extends ToolSet, RuntimeContext extends Context = Context>(
+  request: AgentRequest<Tools, RuntimeContext>
+): Promise<AgentTrace>;
+export function runAgent<Call extends object>(agent: AgentLike<Call>, call: NoInfer<Call>): Promise<AgentTrace>;
+export function runAgent(first: object, call?: object): Promise<AgentTrace> {
+  if (call === undefined) {
+    return record(first as Callbacks, (request) => generateText(request as AgentRequest<ToolSet>));
+  }
+  const agent = first as AgentLike<object> & { settings?: { timeout?: Callbacks['timeout'] } };
+  // The agent's own timeout, which it would apply out of our sight.
+  return record({ timeout: agent.settings?.timeout, ...call }, (request) => agent.generate(request));
+}
+
+async function record(
+  request: Callbacks,
+  run: (request: Callbacks) => PromiseLike<{ text: string }>
 ): Promise<AgentTrace> {
   const usage: TokenUsage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
   const trace: AgentTrace = {
@@ -83,7 +120,7 @@ export async function runAgent<Tools extends ToolSet>(
     timer = setTimeout(() => reject(error), totalMs);
   });
 
-  const loop = generateText<Tools>({
+  const loop = run({
     ...request,
 
     onToolExecutionStart: async (event) => {

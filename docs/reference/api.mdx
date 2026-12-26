@@ -50,6 +50,7 @@ Default-export the result from `wrongturn.config.ts`.
 ## wrongturn/ai-sdk
 
 - `runAgent(request)` takes what `generateText` takes and returns an `AgentTrace`, also when its `timeout` cuts the run off.
+- `runAgent(agent, call)` does the same for an agent object, such as a `ToolLoopAgent`. `call` is what its `generate` takes.
 - `createJudge({ model, modelId, maxOutputTokens? })` returns a `Judge` with `passFail(prompt)` and `ask(prompt, schema)`.
 
 Needs `ai` 7, and the `zod` it asks for: 3.25.76 or later, or 4.

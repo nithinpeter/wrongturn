@@ -1,7 +1,8 @@
 import type { Comparison } from './compare.js';
+import { print } from './originals.js';
 import type { LabelReport } from './replay.js';
-import { percent, summarise } from './summary.js';
-import type { CaseResult, CaseRun, EvalResult, Reporter } from './types.js';
+import { modelOf, percent, summarise } from './summary.js';
+import type { CaseResult, CaseRun, EvalResult, Reporter, RunTrace } from './types.js';
 
 type Write = (line: string) => void;
 
@@ -18,6 +19,14 @@ function runLabel(result: CaseResult, { run }: CaseRun): string {
   return run === 0 ? result.id : `${result.id} (run ${run + 1})`;
 }
 
+/** `a→b+c`: `a`, and then `b` and `c` in one step. */
+function pathOf({ calls, tools }: RunTrace): string {
+  if (!calls) return tools.join('→');
+  return calls
+    .map(({ name, step }, index) => (index === 0 ? '' : step === calls[index - 1]!.step ? '+' : '→') + name)
+    .join('');
+}
+
 function traceLine(label: string, { durationMs, trace }: CaseRun): string {
   const parts = [label.padEnd(44), `${(durationMs / 1000).toFixed(1)}s`.padStart(6)];
 
@@ -29,14 +38,14 @@ function traceLine(label: string, { durationMs, trace }: CaseRun): string {
         `out ${kTokens(trace.usage.outputTokens).padStart(5)}`
       );
     }
-    parts.push(` ${trace.tools.join('→') || 'no tools'}`);
+    parts.push(` ${pathOf(trace) || 'no tools'}`);
   }
 
   return parts.join(' ');
 }
 
 /** One line per run as it finishes, `✗` lines for whatever fell short, then the summary. */
-export function consoleReporter(write: Write = console.log): Reporter {
+export function consoleReporter(write: Write = print): Reporter {
   return {
     onRun(_evalName, result, run) {
       const label = runLabel(result, run);
@@ -70,7 +79,7 @@ function summaryLines(result: EvalResult): string[] {
 
   const lines = [
     '',
-    `${result.name}: ${result.cases.length} cases, ${runCount} runs, model ${result.model}${judge}`,
+    `${result.name}: ${result.cases.length} cases, ${runCount} runs, model ${modelOf(result)}${judge}`,
   ];
 
   if (summary.errors.length > 0) {

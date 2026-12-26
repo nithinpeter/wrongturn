@@ -114,12 +114,21 @@ it('shows nothing to anyone who has not signed in', async () => {
   await projectWithKey('private');
   for (const path of ['/', '/p/private/', '/p/private/settings']) {
     const response = await fetch(origin + path, { redirect: 'manual' });
-    expect([response.status, response.headers.get('location')]).toEqual([303, '/login']);
+    const login = path === '/' ? '/login' : `/login?next=${encodeURIComponent(path)}`;
+    expect([response.status, response.headers.get('location')]).toEqual([303, login]);
   }
   expect((await fetch(`${origin}/p/private/api/runs`)).status).toBe(401);
   expect((await fetch(`${origin}/p/private/api/runs`, { headers: { cookie: 'wrongturn_session=9999999999999.x' } })).status).toBe(401);
   expect((await post('/projects', { name: 'mine' })).headers.get('location')).toBe('/login');
   expect((await post('/login', { password: 'wrong' })).status).toBe(401);
+});
+
+it('leads on to the page that was asked for, and nowhere else', async () => {
+  const after = async (next: string) =>
+    (await post(`/login?next=${encodeURIComponent(next)}`, { password: PASSWORD })).headers.get('location');
+  expect(await after('/p/support/')).toBe('/p/support/');
+  expect(await after('//evil.example/p/x/')).toBe('/');
+  expect(await after('/p/x/../../logout')).toBe('/');
 });
 
 it('refuses a form sent from another site', async () => {

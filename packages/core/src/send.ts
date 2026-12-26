@@ -2,6 +2,7 @@
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 
+import { originalFetch } from './originals.js';
 import { UsageError } from './usage-error.js';
 
 const TIMEOUT_MS = 60_000;
@@ -22,7 +23,7 @@ export function destination(env: NodeJS.ProcessEnv = process.env): Destination |
 
 /** Takes a run as JSON and returns the address to see it at. */
 export async function sendRun({ url, key }: Destination, run: string): Promise<string> {
-  const response = await fetch(`${url}/api/runs`, {
+  const response = await originalFetch(`${url}/api/runs`, {
     method: 'POST',
     headers: {
       authorization: `Bearer ${key}`,

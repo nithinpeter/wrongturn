@@ -69,10 +69,11 @@ function page(title: string, crumbs: Html | undefined, body: Html): string {
 const problem = (text: string | undefined) => text && html`<p class="wrong" role="alert">${text}</p>`;
 const day = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : 'never');
 
+/** The form goes to the page's own address, so that `?next=` and the run after the `#` are not lost. */
 export function loginPage(error?: string): string {
   return page('Sign in · wrongturn', undefined, html`<h1>Sign in</h1>
 ${problem(error)}
-<form class="row" method="post" action="/login">
+<form class="row" method="post">
 <label>Password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
 <button>Sign in</button>
 </form>`);

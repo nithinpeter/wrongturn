@@ -49,7 +49,8 @@ const server = await createApp({ db, password }).catch((error: Error) => {
   console.error('Could not prepare the database:', error.message || error);
   process.exit(1);
 });
-server.listen(port, () => console.log(`wrongturn is listening on port ${port}`));
+// Every address by default, because in a container nothing else can be reached.
+server.listen(port, process.env.HOST || undefined, () => console.log(`wrongturn is listening on port ${port}`));
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, () => {

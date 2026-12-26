@@ -28,7 +28,7 @@ WRONGTURN_URL=https://evals.example.com
 WRONGTURN_API_KEY=wt_...
 ```
 
-Every `wrongturn run` is then sent as well as saved, and prints a link. If the server does not answer, the run and the gate still finish. `--local` keeps a run to yourself.
+Every `wrongturn run` is then sent as well as saved, and prints a link you can share. The list shows who ran it, from git's `user.name` or the GitHub user who started the job. If the server does not answer, the run and the gate still finish. `--local` keeps a run to yourself.
 
 To send runs you made before, or one that did not get through:
 
@@ -38,6 +38,19 @@ npx wrongturn send .wrongturn/runs/*.json
 
 **Runs hold inputs and replies.** Check what is in them before you send them, above all from production data.
 
+## Without Docker
+
+With Node 22.18+, pnpm, and a Postgres you already have:
+
+```bash
+pnpm install && pnpm --filter wrongturn build && pnpm --filter wrongturn-server build
+export DATABASE_URL=postgres://user:password@localhost:5432/wrongturn
+export WRONGTURN_PASSWORD='at least 12 characters'
+HOST=127.0.0.1 pnpm --filter wrongturn-server start
+```
+
+The database must exist. `HOST` keeps it to that machine; without it, it listens on every address.
+
 ## Anywhere else
 
 Any service that runs a container and can reach Postgres will do. Build the image from the root of the repository with `docker build -f packages/server/Dockerfile .`, and set:
@@ -46,6 +59,7 @@ Any service that runs a container and can reach Postgres will do. Build the imag
 |---|---|
 | `DATABASE_URL` | `postgres://user:password@host:5432/wrongturn`. Special characters in the password must be percent-encoded |
 | `WRONGTURN_PASSWORD` | What people sign in with. At least 12 characters |
+| `HOST` | The address to listen on. Default all of them |
 | `PORT` | Default 4747. Most services set it themselves |
 
 The server creates its tables when it starts. It keeps nothing on disk, so you can replace the container or run several. `/healthz` answers 200 when it can reach the database.

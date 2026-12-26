@@ -107,7 +107,7 @@ const { project } = document.documentElement.dataset;
 
 async function get(path) {
   const response = await fetch(path);
-  if (response.status === 401) location.assign('/login');
+  if (response.status === 401) location.assign(`/login?next=${encodeURIComponent(location.pathname)}${location.hash}`);
   const body = await response.json();
   if (!response.ok) throw new Error(response.status === 404 ? 'That run is not here any more.' : body.error);
   return body;
@@ -139,6 +139,8 @@ function source({ git }) {
   if (!git) return '';
   return `${git.branch ?? 'no branch'} ${git.commit.slice(0, 7)}${git.dirty ? ' + changes' : ''}`;
 }
+
+const author = ({ by, ci }) => [by, ci && 'CI'].filter(Boolean).join(', in ');
 
 /* The path. */
 
@@ -246,7 +248,7 @@ async function runsPage() {
       h('h1', null, 'Runs'),
       h('div', { class: 'bar' }, compare, hint),
       h('div', { class: 'scroll' }, h('table', null,
-        h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Started'), h('th', null, 'Eval'), h('th', { class: 'num' }, 'Cases failing'), h('th', { class: 'wide' }, 'Model'), h('th', { class: 'wide' }, 'Code'), h('th', { class: 'wide' }, 'Flags'))),
+        h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Started'), h('th', null, 'Eval'), h('th', { class: 'num' }, 'Cases failing'), h('th', { class: 'wide' }, 'Model'), h('th', { class: 'wide' }, 'By'), h('th', { class: 'wide' }, 'Code'), h('th', { class: 'wide' }, 'Flags'))),
         h('tbody', null, runs.map((run) => h('tr', { class: 'go' },
           h('td', null, h('input', { type: 'checkbox', 'aria-label': `Compare the run of ${when(run)}`, checked: chosen.has(run.id), onchange(event) {
             if (event.target.checked) chosen.add(run.id); else chosen.delete(run.id);
@@ -256,6 +258,7 @@ async function runsPage() {
           h('td', null, run.evals.map(({ name }) => h('div', null, name))),
           h('td', { class: 'num' }, run.evals.map(({ failedCases, cases }) => h('div', { class: failedCases ? 'wrong' : 'soft' }, `${failedCases} of ${cases}`))),
           h('td', { class: 'wide' }, run.evals.map(({ model }) => h('div', null, model))),
+          h('td', { class: 'wide' }, author(run)),
           h('td', { class: 'wide mono' }, source(run)),
           h('td', { class: 'wide mono' }, (run.args ?? []).join(' ')))))))
       ,
@@ -266,7 +269,7 @@ async function runsPage() {
 }
 
 function runHeading(run) {
-  return [source(run), (run.args ?? []).length > 0 && `wrongturn run ${run.args.join(' ')}`].filter(Boolean).join(', ');
+  return [author(run), source(run), (run.args ?? []).length > 0 && `wrongturn run ${run.args.join(' ')}`].filter(Boolean).join(', ');
 }
 
 /** One reason per scorer, with how many of the runs fell short. */
@@ -294,7 +297,7 @@ async function runPage(id) {
         const cases = [...result.cases].sort((a, b) => severity(a) - severity(b));
         return [
           h('h2', null, result.name),
-          h('p', { class: 'soft' }, [`${result.model === 'production' ? 'production model' : result.model}`, result.judgeModel && `judged by ${result.judgeModel}`, `${summary.mean.seconds.toFixed(1)} s a run`].filter(Boolean).join(', ')),
+          h('p', { class: 'soft' }, [run.evals[index].model, result.judgeModel && `judged by ${result.judgeModel}`, `${summary.mean.seconds.toFixed(1)} s a run`].filter(Boolean).join(', ')),
           [...result.warnings, ...(result.skippedJudges.length ? [`Not judged: ${result.skippedJudges.join(', ')}`] : []), ...result.reporterErrors.map((error) => `A reporter failed: ${error}`)].map((text) => h('p', { class: 'wrong' }, text)),
           key(),
           h('div', { class: 'scroll' }, h('table', null,

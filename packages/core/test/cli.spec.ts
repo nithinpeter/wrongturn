@@ -174,6 +174,40 @@ it('filters on the id or the category, ignoring case', () => {
   expect(cliIn(root, 'run', '--case', 'one').output).toContain('a: 1 cases');
 });
 
+it('fails when a check fell below the last run by more than is allowed', () => {
+  const root = project({
+    'a.eval.ts': `
+      import { check, defineEval, fraction } from 'wrongturn';
+      export default defineEval({
+        name: 'a', cases: [{ id: 'one', input: 1, expected: {} }], task: async () => 0,
+        scorers: [check('Share', () => fraction(Number(process.env.SHARE), 10, 'some'))],
+      });`,
+  });
+  const withShare = (share: string, ...flags: string[]) => cliWith({ SHARE: share }, root, 'run', ...flags);
+  expect(withShare('8', '--compare', 'last')).toMatchObject({ status: 2 });
+  withShare('8');
+  expect(withShare('7', '--no-save', '--compare', 'last', '--max-drop', '0.1')).toMatchObject({ status: 0 });
+  const worse = withShare('5', '--no-save', '--compare', 'last', '--max-drop', '0.1');
+  expect(worse.status).toBe(1);
+  expect(worse.output).toContain('a / Share: 80% → 50%');
+  expect(withShare('5', '--max-drop', '0.1')).toMatchObject({ status: 2 });
+});
+
+it('takes several filters', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  expect(cliIn(root, 'run', '--case', 'one', '--case', 'even').output).toContain('a: 2 cases');
+});
+
+it('prints and sends although the eval silences the console and stubs fetch', () => {
+  const stubs = `console.log = () => {}; console.error = () => {};
+    globalThis.fetch = () => { throw new Error('not stubbed'); };`;
+  const root = project({ 'a.eval.ts': stubs + evalNamed('a') });
+  const { output } = cliWith({ WRONGTURN_URL: 'http://127.0.0.1:1', WRONGTURN_API_KEY: 'wt_x' }, root, 'run');
+  expect(output).toContain('a: 2 cases');
+  expect(output).toContain('Could not send the run');
+  expect(output).not.toContain('not stubbed');
+});
+
 it('loads every eval before it runs one', () => {
   const root = project({
     'a.eval.ts': evalNamed('a'),
