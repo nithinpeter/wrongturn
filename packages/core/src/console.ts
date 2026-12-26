@@ -2,7 +2,9 @@ import type { Comparison } from './compare.js';
 import { print } from './originals.js';
 import type { LabelReport } from './replay.js';
 import { dollars, modelOf, percent, summarise } from './summary.js';
-import type { CaseResult, CaseRun, EvalResult, Reporter, RunTrace } from './types.js';
+import type { CaseResult, CaseRun, EvalResult, PathStop, Reporter, RunTrace } from './types.js';
+
+const MOST_STOPS = 12;
 
 type Write = (line: string) => void;
 
@@ -22,6 +24,13 @@ function runLabel(result: CaseResult, { run }: CaseRun): string {
 /** `a→b+c`: `a`, and then `b` and `c` in one step. `[d]` is a graph node. */
 function pathOf({ calls, tools }: RunTrace): string {
   if (!calls) return tools.join('→');
+  // A graph passes many nodes. Beyond this only the calls say what a line has room for.
+  const shown = calls.length > MOST_STOPS ? calls.filter(({ kind }) => !kind) : calls;
+  const path = joined(shown.slice(0, MOST_STOPS));
+  return shown.length > MOST_STOPS ? `${path}→… (${shown.length} calls)` : path;
+}
+
+function joined(calls: PathStop[]): string {
   return calls
     .map(({ name, step, kind }, index) => {
       const earlier = calls[index - 1];
@@ -107,7 +116,7 @@ function summaryLines(result: EvalResult): string[] {
   }
 
   if (result.skippedJudges.length > 0) {
-    lines.push(`  not judged (no judge configured): ${result.skippedJudges.join(', ')}`);
+    lines.push(`  not judged (no judge, or --no-judge): ${result.skippedJudges.join(', ')}`);
   }
   for (const warning of result.warnings) lines.push(`  ! ${warning}`);
 
@@ -115,7 +124,7 @@ function summaryLines(result: EvalResult): string[] {
 }
 
 export function comparisonLines(name: string, comparison: Comparison): string[] {
-  const { before, after, changes, moves, gone, newlyFailing, recovered, unscored, added, removed } = comparison;
+  const { before, after, changes, moves, gone, newlyFailing, recovered, unscored, added, removed, edited } = comparison;
   const moved = new Map(moves.map((move) => [move.scorer, move]));
   const later = new Set(after.scorers.map((scorer) => scorer.name));
   const lines = [`${name}, compared with the saved run (cases both have):`];
@@ -166,6 +175,7 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
     const pairs = unscored.map(({ caseId, scorer }) => `${caseId} / ${scorer}`);
     lines.push(`  no longer scored: ${pairs.join(', ')}`);
   }
+  if (edited.length > 0) lines.push(`  ! the case itself changed: ${edited.join(', ')}`);
   if (added.length > 0) lines.push(`  new cases: ${added.join(', ')}`);
   if (removed.length > 0) lines.push(`  cases not run: ${removed.join(', ')}`);
 

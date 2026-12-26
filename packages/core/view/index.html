@@ -242,6 +242,9 @@ function take(run, title, guide, guideName) {
       h('li', null, h('b', null, name, kind === 'judge' && ' (judge)', score > 0 && ` ${percent(score)}`), reason))),
     run.unjudged?.map(({ name, reason }) => h('p', { class: 'soft' }, `${name} could not judge this: ${reason}`)),
     h('h4', null, 'Path'), path(run, guide, guideName),
+    run.trace?.sent?.length > 0 && h('details', null, h('summary', { class: 'soft' }, 'What the model was sent'),
+      run.trace.sent.map(({ step, messages }) => [h('div', { class: 'soft' }, step === 1 ? 'Step 1' : `Step ${step}, new since the step before`),
+        messages.map(({ role, content }) => h('details', { open: role !== 'system' }, h('summary', { class: 'mono' }, role), h('pre', null, show(content))))])),
     reply !== undefined && [h('h4', null, 'Reply'), h('p', { class: 'reply' }, reply || '(empty)')],
     fine.length > 0 && h('details', null, h('summary', { class: 'soft' }, `${fine.length} passed`),
       h('ul', { class: 'reasons' }, fine.map(({ name, reason }) => h('li', null, h('code', null, name), ' ', h('span', { class: 'soft' }, reason))))),
@@ -269,7 +272,8 @@ function trend(runs, name) {
   const same = points.filter(({ one }) => one.model === model).slice(0, TREND_RUNS).reverse();
   if (same.length < 3) return null;
 
-  const scorers = same.at(-1).one.summary.scorers;
+  // Not only of the newest: when all its runs failed, it has none.
+  const scorers = [...new Map(same.flatMap(({ one }) => one.summary.scorers).map((scorer) => [scorer.name, scorer])).values()];
   return [
     h('h2', null, `${name}, over the last ${same.length} full runs`),
     h('p', { class: 'soft' }, `On ${model}. The upper line is 100%, the lower one 0%.`),
@@ -468,10 +472,10 @@ async function comparePage(beforeId, afterId) {
       h('h1', null, 'What changed'),
       h('div', { class: 'scroll' }, h('table', { style: 'width:auto' }, h('tbody', null, row('Before', before), row('After', after)))),
       comparisons.length === 0 && h('p', null, 'These runs have no eval in common.'),
-      comparisons.map(({ name, moves, models: changed, canTell, changes, before: was, after: is, newlyFailing, recovered, unscored, added, removed, gone }) => {
+      comparisons.map(({ name, moves, models: changed, canTell, changes, before: was, after: is, newlyFailing, recovered, unscored, added, removed, gone, edited }) => {
         const to = (caseId) => h('a', { href: link('compare', beforeId, afterId, name, caseId) }, caseId);
         const byCase = Map.groupBy ? Map.groupBy(changes, ({ caseId }) => caseId) : changes.reduce((map, change) => map.set(change.caseId, [...(map.get(change.caseId) ?? []), change]), new Map());
-        const lists = [['No longer run', gone], ['Failed to run at least once', newlyFailing.filter((caseId) => !gone.includes(caseId))], ['Run again', recovered], ['No longer scored', unscored.map(({ caseId, scorer }) => `${caseId} / ${scorer}`)], ['New cases', added], ['Cases not run', removed]];
+        const lists = [['No longer run', gone], ['Failed to run at least once', newlyFailing.filter((caseId) => !gone.includes(caseId))], ['Run again', recovered], ['The case itself changed', edited], ['No longer scored', unscored.map(({ caseId, scorer }) => `${caseId} / ${scorer}`)], ['New cases', added], ['Cases not run', removed]];
         return [
           h('h2', null, name),
           changed && h('p', { class: 'wrong' }, `The runs used different models, ${changed.before} and ${changed.after}, so this is not only about the code.`),

@@ -115,7 +115,7 @@ async function runCase(
   } catch (error) {
     caseRun.error = messageOf(error);
     const until = traceOn(error);
-    if (until) Object.assign(caseRun, { output: until, trace: traceOf(until) });
+    if (until) Object.assign(caseRun, { output: { ...until, sent: undefined }, trace: traceOf(until) });
   }
   caseRun.durationMs = Math.round(performance.now() - startedAt);
   if (caseRun.error !== undefined) return caseRun;
@@ -137,6 +137,11 @@ async function runCase(
     else unjudged.push(result);
   }
   if (unjudged.length > 0) caseRun.unjudged = unjudged;
+  // The trace has it too, and it is the largest part of a run.
+  if (caseRun.trace?.sent && isAgentTrace(caseRun.output) && caseRun.output.sent) {
+    const { sent: _sent, ...output } = caseRun.output;
+    caseRun.output = output;
+  }
 
   return caseRun;
 }

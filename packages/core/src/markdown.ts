@@ -75,6 +75,7 @@ function comparedLines({ result, comparison }: Required<ReportedEval>): string[]
   if (better.length > 0) {
     lines.push('**Got better**', '', ...better.map(({ scorer, before, after }) => `- ${plain(scorer)}: ${percent(before)} → ${percent(after)}`), '');
   }
+  if (comparison.edited.length > 0) lines.push(`**The case itself changed** (its input or what it expects): ${comparison.edited.map(plain).join(', ')}`, '');
   if (comparison.removed.length > 0) lines.push(`**Cases that were there before, and are not now:** ${comparison.removed.map(plain).join(', ')}`, '');
   if (lines.length === 0) lines.push('Nothing moved by more than chance explains.', '');
   if (maybe.length > 0) {
@@ -104,6 +105,11 @@ function firstRunLines({ result }: ReportedEval): string[] {
     ...scorers.map(({ name, kind, mean }) => `| ${plain(name)}${kind === 'judge' ? ' (judge)' : ''} | ${percent(mean)} |`),
     '', '</details>', '',
   ];
+}
+
+/** In place of a report when there was nothing to report, so that an old one does not stay up. */
+export function failedReport(reason: string): string {
+  return [REPORT_MARK, '### Evals: did not run', '', quoted(reason), ''].join('\n');
 }
 
 export function markdownReport({ evals, removed = [], failures, baseline, link }: Report): string {

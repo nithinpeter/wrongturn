@@ -9,7 +9,7 @@ import type { SavedRun } from 'wrongturn/viewer';
 
 import { fetchBaseline, sendRun } from '../../core/src/send.js';
 import { type AppOptions, createApp } from '../src/app.js';
-import { type Database, migrate, Store } from '../src/db.js';
+import { type Database, migrate, MIGRATION_HASHES, Store } from '../src/db.js';
 
 const PASSWORD = 'correct horse battery';
 let server: Server;
@@ -178,6 +178,7 @@ it('hands a baseline to a key that may read, and only the newest that covers the
   for (const run of [
     on('main', runNamed('run-1', 1)),
     on('main', { ...runNamed('run-2', 1), args: ['--case', 'refund'] }),
+    { ...runNamed('run-4', 0), git: { branch: 'main', commit: 'abc', dirty: true } },
     on('feature', runNamed('run-3', 1)),
   ]) {
     await sendRun({ url: origin, key }, JSON.stringify(run));
@@ -359,4 +360,21 @@ it('limits wrong passwords per address, also when they come at once', async () =
   expect((await guess(PASSWORD, '2.2.2.2')).status).toBe(303);
   expect(events).toContain('2.2.2.2 signed in');
   guarded.close();
+});
+
+it('starts only on tables it knows', async () => {
+  // A released migration never changes: add another at the end, and its hash here.
+  expect(MIGRATION_HASHES).toEqual(['b1be641b4cf58201071d2f5be0b889d7864d4fe6b0f6c05a6382a564a881ac9e']);
+  const lite = new PGlite();
+  const own: Database = {
+    query: (text, values) => lite.query(text, values),
+    transaction: (work) => lite.transaction((tx) => work({ query: (text, values) => tx.query(text, values) })) as never,
+  };
+  await migrate(own);
+  await migrate(own);
+  await own.query(`UPDATE migrations SET hash = NULL`);
+  await expect(migrate(own)).rejects.toThrow('never released');
+  await own.query(`UPDATE migrations SET hash = $1`, [MIGRATION_HASHES[0]]);
+  await own.query('INSERT INTO migrations VALUES (99)');
+  await expect(migrate(own)).rejects.toThrow('newer version');
 });

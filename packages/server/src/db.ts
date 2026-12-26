@@ -1,4 +1,6 @@
 /** The database: its tables, and every query the server makes. */
+import { createHash } from 'node:crypto';
+
 import { covers, listed, type ListedRun, type SavedRun } from 'wrongturn/viewer';
 
 /** What `pg` and the in-process Postgres of the tests have in common. */
@@ -80,6 +82,8 @@ const MIGRATIONS = [
      started_at timestamptz NOT NULL,
      received_at timestamptz NOT NULL DEFAULT now(),
      branch text,
+     -- There were uncommitted changes, so it is not what the branch does.
+     dirty boolean NOT NULL,
      -- Sent with a key that makes baselines.
      baseline boolean NOT NULL DEFAULT false,
      summary text NOT NULL,
@@ -117,20 +121,34 @@ const MIGRATIONS = [
 /** Any number, the same in every copy of the server. */
 const MIGRATION_LOCK = 7_709_401;
 
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+/** So that a change to one that is out in the world is noticed, here and in the tests. */
+export const MIGRATION_HASHES = MIGRATIONS.map(sha256);
+
+/** Brings the tables up to date, or throws: a server on tables it does not know would fail on every page. */
 export async function migrate(db: Database): Promise<void> {
   await db.transaction(async (connection) => {
     // Copies that start together take turns.
     await connection.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK]);
     await connection.query('CREATE TABLE IF NOT EXISTS migrations (version integer PRIMARY KEY)');
-    const { rows } = await connection.query('SELECT coalesce(max(version), 0) AS version FROM migrations');
-    const { version } = rows[0] as { version: number };
+    await connection.query('ALTER TABLE migrations ADD COLUMN IF NOT EXISTS hash text');
+    const done = (await connection.query('SELECT version, hash FROM migrations ORDER BY version')).rows as {
+      version: number;
+      hash: string | null;
+    }[];
+    if (done.length > MIGRATIONS.length) {
+      throw new Error('The database was made by a newer version of this server. Start that version, or restore a backup from before it');
+    }
+    if (done.some(({ hash }, index) => hash !== MIGRATION_HASHES[index])) {
+      throw new Error('The database was made by a version of this server that was never released. Start with an empty database');
+    }
 
     for (const [index, sql] of MIGRATIONS.entries()) {
-      if (index < version) continue;
+      if (index < done.length) continue;
       for (const statement of sql.split(';').filter((part) => part.trim() !== '')) {
         await connection.query(statement);
       }
-      await connection.query('INSERT INTO migrations VALUES ($1)', [index + 1]);
+      await connection.query('INSERT INTO migrations VALUES ($1, $2)', [index + 1, MIGRATION_HASHES[index]]);
     }
   });
 }
@@ -310,9 +328,9 @@ export class Store {
 
     const data = JSON.stringify(run);
     const added = await this.#rows(
-      `INSERT INTO runs (project_id, id, started_at, branch, baseline, summary, data)
-       VALUES ($1, $2, least($3::timestamptz, now()), $4, $5, $6, $7) ON CONFLICT DO NOTHING RETURNING id`,
-      [project, run.id, new Date(run.startedAt).toISOString(), run.git?.branch ?? null, key.makesBaselines, summary, data]
+      `INSERT INTO runs (project_id, id, started_at, branch, baseline, summary, data, dirty)
+       VALUES ($1, $2, least($3::timestamptz, now()), $4, $5, $6, $7, $8) ON CONFLICT DO NOTHING RETURNING id`,
+      [project, run.id, new Date(run.startedAt).toISOString(), run.git?.branch ?? null, key.makesBaselines, summary, data, run.git?.dirty ?? false]
     );
     if (added.length > 0) return 'added';
     const [same] = await this.#rows('SELECT 1 FROM runs WHERE project_id = $1 AND id = $2 AND data = $3', [project, run.id, data]);
@@ -340,12 +358,13 @@ export class Store {
   }
 
   /**
-   * The newest run of a branch that has all these evals on this model, over all their cases.
+   * The newest run of a branch that has all these evals on this model, over all
+   * their cases, from code that was committed.
    * Once the project has a key that makes baselines, only runs sent with one count.
    */
   async baseline(project: number, branch: string, evals: string[], model: string): Promise<SavedRun | undefined> {
     const rows = await this.#rows<{ id: string }>(
-      `SELECT id FROM runs r WHERE project_id = $1 AND branch = $2 AND (
+      `SELECT id FROM runs r WHERE project_id = $1 AND branch = $2 AND NOT dirty AND (
          baseline OR NOT EXISTS (SELECT 1 FROM api_keys WHERE project_id = $1 AND makes_baselines)
            AND NOT EXISTS (SELECT 1 FROM runs WHERE project_id = $1 AND baseline)
        ) ORDER BY started_at DESC, id DESC LIMIT 50`,

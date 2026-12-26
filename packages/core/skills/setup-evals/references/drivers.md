@@ -76,6 +76,39 @@ const model = fakeModel()
   .respond(new AIMessage('It shipped on Monday.'));
 ```
 
+`fakeModel` gives one answer to every `withStructuredOutput`. When a graph asks for several, keep the real chat model and script what the provider answers. Your prompts, schemas and parsing then all run:
+
+```ts
+import { ChatOpenAI } from '@langchain/openai';
+
+type Reply = string | { name: string; args: object }[];
+
+/** `sent` collects the requests. */
+function scriptedFetch(replies: Reply[], sent: unknown[] = []): typeof fetch {
+  let next = 0;
+  return async (_url, init) => {
+    sent.push(JSON.parse(String(init?.body)));
+    const reply = replies[next++];
+    if (reply === undefined) throw new Error(`The script has only ${replies.length} replies`);
+    const calls = typeof reply === 'string' ? undefined : reply.map(({ name, args }, index) => ({
+      id: `call-${next}-${index}`,
+      type: 'function',
+      function: { name, arguments: JSON.stringify(args) },
+    }));
+    const message = { role: 'assistant', content: calls ? null : reply, tool_calls: calls };
+    return Response.json({ id: 'x', object: 'chat.completion', model: 'scripted', choices: [{ index: 0, message, finish_reason: calls ? 'tool_calls' : 'stop' }] });
+  };
+}
+
+const model = new ChatOpenAI({
+  model: 'gpt-5.4',
+  apiKey: 'none',
+  configuration: { fetch: scriptedFetch([[{ name: 'category', args: { category: 'News' } }], '{"tone":"dry"}', 'Done.']) },
+});
+```
+
+With `method: 'functionCalling'` the answer is a call with the `name` you gave the schema. Otherwise it is JSON as text.
+
 An interrupt needs a checkpointer and a loop in the driver, with a new `MemorySaver` for each run:
 
 ```ts

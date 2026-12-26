@@ -27,6 +27,7 @@ export function redactRun(run: CaseRun, redact: Redact): CaseRun {
     ...(trace && {
       trace: {
         ...trace,
+        ...(trace.sent && { sent: redacted(trace.sent, redact) as typeof trace.sent }),
         ...(trace.calls && {
           calls: trace.calls.map((call) => ({
             ...call,

@@ -1,4 +1,5 @@
 import { canTell, isReal, type Pair, STEADY } from './chance.js';
+import { readable } from './readable.js';
 import { mean, modelOf, percent, ROUNDING, scoresByScorer, summarise, type Summary } from './summary.js';
 import type { CaseResult, EvalResult, ScorerKind } from './types.js';
 
@@ -42,12 +43,19 @@ export interface Comparison {
   recovered: string[];
   /** Scored before and not now, though the case ran and the scorer still scores others. */
   unscored: { caseId: string; scorer: string }[];
+  /** Cases whose input or expectation is not what it was, so that their scores do not compare like with like. */
+  edited: string[];
   added: string[];
   removed: string[];
 }
 
 function failed(result: CaseResult): boolean {
   return result.runs.some((run) => run.error !== undefined);
+}
+
+/** One of them may come from a file, so both are taken as they would be saved. */
+function asked({ input, expected }: CaseResult): string {
+  return JSON.stringify([input, expected], readable);
 }
 
 /** 1 for each run that finished, 0 for each that threw. */
@@ -76,6 +84,7 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
     newlyFailing: [],
     recovered: [],
     unscored: [],
+    edited: shared.filter((result) => asked(result) !== asked(earlierById.get(result.id)!)).map(({ id }) => id),
     added: after.cases.filter((result) => !earlierById.has(result.id)).map(({ id }) => id),
     removed: before.cases.filter((result) => !laterIds.has(result.id)).map(({ id }) => id),
   };

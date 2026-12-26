@@ -109,7 +109,8 @@ It never holds inputs or replies. `/activity` shows the latest of them without t
 
 - **Back up the database.** Everything is in it, unencrypted by the server: use a database with encryption at rest.
 - **To delete old runs**, set `KEEP_RUNS_DAYS=90`. It counts from the day a run arrived, and also deletes the run you compare with once that is too old. One run can be deleted in the settings of its project.
-- **To upgrade**, pull the repository and build again. The tables are brought up to date at the next start.
+- **To upgrade**, back up, pull the repository and build again. The tables are brought up to date at the next start. There is no way back but the backup: an older server refuses to start on newer tables.
+- **To restore**, start with an empty database, load the backup, and start the server. For example `pg_dump --format=custom "$DATABASE_URL" > backup.dump`, and `pg_restore --no-owner --dbname "$DATABASE_URL" backup.dump`. Runs, members, keys and sessions are all in it.
 - **To sign someone out**, use `/activity`. Changing `WRONGTURN_PASSWORD` ends every session that was opened with it.
 - **How much it takes**: a run of up to 20 MB, or 80 MB before compression. There is no limit on how many runs a key sends.
 - **What it connects to**: the database, and your provider when someone signs in. It sends nothing anywhere else.

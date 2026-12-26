@@ -10,7 +10,7 @@ import { comparisonLines, consoleReporter, reportLines } from './console.js';
 import { type EvalDefinition, firstRepeated } from './define.js';
 import { writeSkillPointers } from './init.js';
 import { findFiles, loadConfig, loadDefinition } from './load.js';
-import { markdownReport, type ReportedEval } from './markdown.js';
+import { failedReport, markdownReport, type ReportedEval } from './markdown.js';
 import { messageOf } from './message-of.js';
 import { print, printError } from './originals.js';
 import {
@@ -119,7 +119,7 @@ async function firstBaseline(
 
 /** `2026-03-20T10-15-00.000Z-a1b2c3 (main 1a2b3c4)` */
 function described({ id, git }: SavedRun, wanted: string): string {
-  const source = git ? ` (${git.branch ?? 'no branch'} ${git.commit.slice(0, 7)})` : '';
+  const source = git ? ` (${git.branch ?? 'no branch'} ${git.commit.slice(0, 7)}${git.dirty ? ', with uncommitted changes' : ''})` : '';
   return `${id ?? wanted}${source}`;
 }
 
@@ -183,7 +183,18 @@ async function run(args: string[]): Promise<number> {
 
   const casesOf = (spec: EvalDefinition) => (flags.case === undefined ? spec.cases : casesMatching(spec, flags.case));
   const wanted = specs.map((spec) => ({ name: spec.name, cases: casesOf(spec).map(({ id }) => id) })).filter(({ cases }) => cases.length > 0);
-  const found = flags.compare && (await firstBaseline(flags.compare, wanted, flags.model ?? 'production', server));
+  const report = (text: string) => {
+    if (!flags.markdown) return;
+    // Other steps of the job write there too.
+    const write = flags.markdown === process.env.GITHUB_STEP_SUMMARY ? appendFileSync : writeFileSync;
+    write(flags.markdown, text);
+  };
+  const found =
+    flags.compare &&
+    (await firstBaseline(flags.compare, wanted, flags.model ?? 'production', server).catch((error) => {
+      report(failedReport(messageOf(error)));
+      throw error;
+    }));
   const saved = found?.run;
   const baseline = found && described(found.run, found.from);
   // Everything that is not here was left out on purpose when only a part was asked for.
@@ -268,12 +279,7 @@ async function run(args: string[]): Promise<number> {
   if (removed.length > 0) print(`Evals in the saved run and not here: ${removed.join(', ')}`);
   if (noWorse && !flags['allow-removed']) failures.push(...removed.map((name) => `${name}: was in the saved run, and is not here. Use --allow-removed if that is meant`));
 
-  if (flags.markdown) {
-    const report = markdownReport({ evals: reported, removed, failures: gated ? failures : undefined, baseline, link });
-    // Other steps of the job write there too.
-    const write = flags.markdown === process.env.GITHUB_STEP_SUMMARY ? appendFileSync : writeFileSync;
-    write(flags.markdown, report);
-  }
+  report(markdownReport({ evals: reported, removed, failures: gated ? failures : undefined, baseline, link }));
 
   if (!gated) return 0;
   print(failures.length > 0 ? `Gate failed:\n  ${failures.join('\n  ')}` : 'Gate passed.');

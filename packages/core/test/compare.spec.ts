@@ -84,3 +84,11 @@ it('lets a case fail to run now and then, and not every time', () => {
   expect(regressions('shop', compareResults(crash(five(), 'a', 1), crash(five(), 'a', 5)))).toEqual(['shop / a: ran before, and does not now']);
   expect(regressions('shop', compareResults(five(), crash(crash(five(), 'a', 4), 'b', 4)))).toEqual(['shop: 100% of the runs finished, and now 20%']);
 });
+
+it('says when a case expects something else than before', () => {
+  const [before, after] = [result({ a: [1], b: [1] }, 1), result({ a: [1], b: [1] }, 1)];
+  before.cases[0]!.expected = JSON.parse('{"says":["/yes/"]}');
+  after.cases[0]!.expected = { says: [/yes/] };
+  after.cases[1]!.expected = {};
+  expect(compareResults(before, after).edited).toEqual(['b']);
+});

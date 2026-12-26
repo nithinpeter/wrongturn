@@ -16,12 +16,13 @@ interface AgentTrace {
   timedOut: boolean;             // cut off by a timeout; what ran before is kept
   usage?: TokenUsage;            // summed over every step
   modelId?: string;
+  sent?: Sent[];                 // what the model read, step by step
 }
 ```
 
 A call the schema rejected is recorded with its issues, such as `reason: Invalid option`. A call that threw is recorded with its message.
 
-Outputs are copied as the tool returned them. A stand-in that later changes the same object does not rewrite the trace. With `toModelOutput`, the model read something shorter than what is recorded.
+Outputs are copied as the tool returned them. A stand-in that later changes the same object does not rewrite the trace. With `toModelOutput`, the model read something else: that is in `sent`, together with the instructions and messages. Each step lists only what was new, and `wrongturn view` shows it under the path.
 
 If your harness is an agent object, such as the SDK's `ToolLoopAgent`, pass it with what its `generate` takes. You get the same trace, from the agent as you ship it:
 

@@ -37,10 +37,19 @@ export interface GraphNode {
 /** A stop on the path: a tool call, or a graph node. */
 export type PathStop = Omit<ToolCall, 'id' | 'input'> & { id?: string; input?: unknown; kind?: 'node' };
 
+/** What went to the model in one round-trip that had not gone before. */
+export interface Sent {
+  /** 1-based, like a call's. */
+  step: number;
+  messages: { role: string; content: unknown }[];
+}
+
 /** Everything one agent loop did. A driver's output usually extends it. */
 export interface AgentTrace {
   toolCalls: ToolCall[];
   nodes?: GraphNode[];
+  /** What the model read, as it read it: the instructions, the messages, and tool results after any shortening. */
+  sent?: Sent[];
   /** The reply of the final step. */
   text: string;
   steps: number;
@@ -127,6 +136,7 @@ export interface RunTrace {
   tools: string[];
   /** The same calls in full, and between them the graph nodes that ran. */
   calls?: PathStop[];
+  sent?: Sent[];
   usage?: TokenUsage;
   modelId?: string;
   /** In dollars, when the config has a price for the model. */

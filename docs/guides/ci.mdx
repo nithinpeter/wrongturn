@@ -48,7 +48,7 @@ wrongturn run --runs 5 --no-judge --compare evals/baseline.json --no-worse
 
 This exits 1 when a check fell by more than chance explains, when more runs throw than chance explains, when a case no longer runs at all, or when a check no longer scores. It looks at how much the repeats of each case differ among themselves, so one unlucky repeat, or one timeout of the provider, does not block anyone. Smaller drops are shown as "could be chance". A provider that is down for the whole run fails it, in one line.
 
-It also exits 1 when a case or an eval of the saved run is gone, because removing the test that fails is the easiest way to pass. When you mean it, add `--allow-removed`.
+It also exits 1 when a case or an eval of the saved run is gone, because removing the test that fails is the easiest way to pass. When you mean it, add `--allow-removed`. A case whose input or expectation changed is listed and does not fail anything. A scorer that became more lenient cannot be seen from the scores: review `evals/` like code.
 
 **"Passed" does not mean "no worse".** It means that nothing was found, and few repeats find little. How often it exits 1, from simulating 8 cases with 3 checks that each pass 90% of the time:
 
@@ -66,9 +66,9 @@ The saved run can come from three places:
 
 - **A file in the repository.** Make it with `--out evals/baseline.json` and commit it, if its inputs and replies may be in your repository.
 - **`last`**, the newest run on your machine that has the same evals and cases, on the same model.
-- **`server:main`**, the newest run of branch `main` on [your server](self-hosting.mdx). Nobody has to update a file. It needs an API key that can read runs, and a job that runs the evals on `main`.
+- **`server:main`**, the newest run of branch `main` on [your server](self-hosting.mdx), made without uncommitted changes. Nobody has to update a file. It needs an API key that can read runs, and a job that runs the evals on `main`.
 
-Repeat `--compare` to fall back on another: with `--compare server:main --compare evals/baseline.json`, a server that is down does not stop anyone. If none can be read, it exits 2 before any model call.
+Repeat `--compare` to fall back on another: with `--compare server:main --compare evals/baseline.json`, a server that is down does not stop anyone. If none can be read, it exits 2 before any model call, and the report says why.
 
 A comparison with a run on another model says so.
 
@@ -129,6 +129,20 @@ jobs:
 Without a server, use `--compare evals/baseline.json` and leave out the `push` part. The first pull request needs a run on `main` to exist: start one from your machine on that branch, or merge the workflow first.
 
 The report quotes inputs and replies in part, through the reasons of the checks. Leave the comment out if the repository is public and those are not.
+
+### Slow decline
+
+A pull request is compared with the newest `main`. An agent that gets a little worse with every merge can pass each time. So also compare with a run that stays the same, on a schedule, with more repeats:
+
+```yaml
+on:
+  schedule:
+    - cron: '0 5 * * 1-5'
+# ...
+      - run: pnpm exec wrongturn run --runs 10 --no-judge --compare evals/release.json --no-worse --markdown report.md
+```
+
+Make `evals/release.json` with `--out` when you are content with the agent, and replace it on purpose. This also notices a provider that changes a model under the same name. GitHub sends an email when a scheduled job fails.
 
 ### Other CI
 

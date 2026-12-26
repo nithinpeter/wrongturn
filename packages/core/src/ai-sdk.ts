@@ -14,7 +14,7 @@ import { z } from 'zod/v4';
 
 import { fail, pass } from './define.js';
 import { messageOf } from './message-of.js';
-import { withTrace } from './trace.js';
+import { sentRecorder, withTrace } from './trace.js';
 import type { AgentTrace, Judge, TokenUsage, ToolCall } from './types.js';
 
 /** What `runtimeContext` may be. */
@@ -33,6 +33,8 @@ export interface AgentLike<Call> {
 type Callbacks = Pick<
   AgentRequest<ToolSet>,
   | 'timeout'
+  | 'onStepStart'
+  | 'experimental_onStepStart'
   | 'onToolExecutionStart'
   | 'experimental_onToolCallStart'
   | 'onToolExecutionEnd'
@@ -99,8 +101,10 @@ async function record(
   run: (request: Callbacks) => PromiseLike<{ text: string }>
 ): Promise<AgentTrace> {
   const usage: TokenUsage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
+  const { sent, add } = sentRecorder();
   const trace: AgentTrace = {
     toolCalls: [],
+    sent,
     text: '',
     steps: 0,
     finishReason: null,
@@ -123,6 +127,13 @@ async function record(
 
   const loop = run({
     ...request,
+
+    onStepStart: async (event) => {
+      const { instructions, messages } = event;
+      const system = [instructions ?? []].flat().map((one) => (typeof one === 'string' ? { role: 'system', content: one } : one));
+      add(event.stepNumber + 1, [...system, ...messages].map(({ role, content }) => ({ role, content })));
+      await (request.onStepStart ?? request.experimental_onStepStart)?.(event);
+    },
 
     onToolExecutionStart: async (event) => {
       const { toolCallId: id, toolName: name, input } = event.toolCall;

@@ -8,7 +8,7 @@ import type { StandardSchemaV1 } from '@standard-schema/spec';
 
 import { fail, pass } from './define.js';
 import { messageOf } from './message-of.js';
-import { withTrace } from './trace.js';
+import { sentRecorder, withTrace } from './trace.js';
 import type { AgentTrace, GraphNode, Judge, TokenUsage, ToolCall } from './types.js';
 
 interface Message {
@@ -87,6 +87,7 @@ export async function recordRun<Result>(
   const usage: TokenUsage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
   const calls: ToolCall[] = [];
   const nodes: GraphNode[] = [];
+  const { sent, add } = sentRecorder();
   let steps = 0;
   let counted = false;
   let modelId: string | undefined;
@@ -104,9 +105,14 @@ export async function recordRun<Result>(
     name: 'wrongturn',
     awaitHandlers: true,
 
-    handleChatModelStart(_model: unknown, _messages: unknown, runId: string, _parent?: string, extra?: any, _tags?: string[], metadata?: Metadata) {
+    handleChatModelStart(_model: unknown, batches: any, runId: string, _parent?: string, extra?: any, _tags?: string[], metadata?: Metadata) {
       if (done) return;
       stepOf.set(runId, ++steps);
+      const messages = (batches?.[0] ?? []) as (Message & { getType?: () => string })[];
+      add(steps, messages.map((message) => ({
+        role: message.getType?.() ?? 'message',
+        content: message.tool_calls?.length ? { text: message.content, calls: message.tool_calls.map(({ name, args }) => ({ name, args })) } : message.content,
+      })));
       const named = metadata?.ls_model_name ?? extra?.invocation_params?.model;
       if (typeof named === 'string') modelId = named;
       // `withStructuredOutput` asks for its answer as a call the model has to make, and no tool runs.
@@ -200,6 +206,7 @@ export async function recordRun<Result>(
     return {
       toolCalls: calls,
       ...(nodes.length > 0 ? { nodes } : {}),
+      sent,
       text: textOf(last),
       steps,
       finishReason: timedOut ? null : unfinished ? 'tool-calls' : 'stop',

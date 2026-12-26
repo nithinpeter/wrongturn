@@ -21,8 +21,11 @@ async task(input, { modelId }) {
 Merge `config` into yours if you pass one: `{ ...config, configurable: { thread_id: 'eval' } }`. For a stream, return a promise that ends when the stream does. The result is an `AgentTrace`, and:
 
 - `result` is what `invoke` returned. For your own checks, such as `result.structuredResponse`.
+- `sent` is what the model read in each step. Look there when a node puts something odd in a prompt.
 - `nodes` are the graph nodes it passed, in order, with their output. They are on the path that a failed run prints, and in `wrongturn view`.
 - A timeout and LangGraph's step limit end the trace early, and `finished` fails. Neither stops the eval.
+
+[How to script the model](https://github.com/nithinpeter/wrongturn/blob/main/packages/core/skills/setup-evals/references/drivers.md#langchain-and-langgraph) has recipes for tool calls, structured output and interrupts.
 
 The judge can be a chat model you already have:
 

@@ -249,3 +249,26 @@ it('sends the schema it is asked to fill', async () => {
     schema: { properties: { tone: { type: 'number' } } },
   });
 });
+
+it('keeps what the model read, not only what the tool returned', async () => {
+  const lookUp = tool({
+    inputSchema: z.object({}),
+    execute: () => ({ long: 'x'.repeat(100) }),
+    toModelOutput: () => ({ type: 'text' as const, value: 'short' }),
+  });
+  const replies = () => modelSaying({ tool: 'lookUp', input: {} }, { text: 'Done.' });
+  const picture = { type: 'file' as const, mediaType: 'image/png', data: new Uint8Array(5000) };
+  const settings = { instructions: 'Be kind.', tools: { lookUp }, stopWhen: isStepCount(5) };
+  const messages = [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'Hi' }, picture] }];
+  const direct = await runAgent({ model: replies(), ...settings, messages });
+  const agent = await runAgent(new ToolLoopAgent({ model: replies(), ...settings }), { messages });
+
+  for (const { sent } of [direct, agent]) {
+    expect(sent!.map(({ step, messages: fresh }) => [step, fresh.map(({ role }) => role)])).toEqual([
+      [1, ['system', 'user']],
+      [2, ['assistant', 'tool']],
+    ]);
+    expect(JSON.stringify(sent![1])).toContain('"short"');
+    expect(JSON.stringify(sent![0])).toContain('[5000 bytes]');
+  }
+});

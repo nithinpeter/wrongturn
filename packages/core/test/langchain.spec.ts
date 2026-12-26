@@ -45,6 +45,12 @@ it('records model calls, tools and nodes, and passes on the result', async () =>
   ]);
   expect(traceOf(trace).calls!.map(({ name }) => name)).toEqual(['agent', 'tools', 'lookUp', 'lookUp', 'agent']);
   expect(traceOf(trace).tools).toEqual(['lookUp', 'lookUp']);
+  // The second step sent the conversation again, and only what is new is kept.
+  expect(trace.sent!.map(({ step, messages }) => [step, messages.map(({ role }) => role)])).toEqual([
+    [1, ['human']],
+    [2, ['ai', 'tool', 'tool']],
+  ]);
+  expect(trace.sent![1]!.messages[1]!.content).toBe('{"id":"A-1","status":"shipped"}');
 });
 
 it('takes the step limit as a run that did not finish', async () => {

@@ -206,7 +206,7 @@ export async function createApp(options: AppOptions): Promise<Server> {
     const [branch, model, evals] = [query.get('branch') ?? '', query.get('model') ?? 'production', query.getAll('eval')];
     const run = await store.baseline(project.id, branch, evals, model);
     if (!run) {
-      throw new HttpError(404, `${project.name} has no run of ${evals.join(', ')} on branch ${branch} with model ${model} to compare with. Run the evals there first, with a key that makes baselines if the project has one`);
+      throw new HttpError(404, `${project.name} has no run of ${evals.join(', ')} on branch ${branch} with model ${model} to compare with. Run the evals there first, without uncommitted changes, and with a key that makes baselines if the project has one`);
     }
     seen(request, `key ${project.key}`, project.name, `read the run ${run.id} as a baseline`);
     sendJson(response, 200, run);
