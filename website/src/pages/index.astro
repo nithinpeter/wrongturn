@@ -2,41 +2,83 @@
 import '@fontsource-variable/overpass';
 import '@fontsource-variable/overpass-mono';
 
+import { Picture } from 'astro:assets';
+import { Code } from 'astro:components';
+
+import casesFile from '../../../examples/support-agent/evals/support/cases/refunds.ts?raw';
+import driverFile from '../../../examples/support-agent/evals/support/driver/run.ts?raw';
+import ledgerFile from '../../../examples/support-agent/evals/support/scorers/refund-ledger.ts?raw';
 import logo from '../assets/logo-dark.svg';
+import viewerPath from '../assets/viewer-path.png';
+import viewerRun from '../assets/viewer-run.png';
 
 const title = 'wrongturn: offline evals for LLM agents';
 const description =
   'Run the harness you ship, record the path your agent took, and score it with checks that say why.';
 const site = 'https://wrongturn.westringia.com';
 const github = 'https://github.com/nithinpeter/wrongturn';
+const recipes = `${github}/blob/main/packages/core/skills/setup-evals/references/drivers.md`;
 
-// Both runs are real output: examples/support-agent, the case "refund outside the window".
-const shared = { tool: 'listOrders', detail: 'five orders' };
+/** Code shown here is cut out of the example, which CI typechecks, so it cannot go stale. */
+function cut(file: string, from: string, to: string): string {
+  const start = file.indexOf(from);
+  const end = file.indexOf(to, start);
+  if (start === -1 || end === -1) throw new Error(`The example no longer has: ${from}`);
+  const lines = file.slice(file.lastIndexOf('\n', start) + 1, end + to.length).split('\n');
+  const indent = lines[0].search(/\S/);
+  return lines.map((line) => line.slice(indent)).join('\n');
+}
+const theCase = cut(casesFile, "{\n    id: 'refund outside the window'", '\n  },');
+const theRun = cut(driverFile, 'export async function run', '\n}');
+const theCheck = cut(ledgerFile, 'export const refundLedger', '\n);');
+
+// Replies, reasons and output are what the examples printed, on their scripted models. The other details sum up a call.
+// examples/support-agent, `pnpm eval --model demo/careful` and `demo/careless`:
 const right = [
-  { tool: 'readArticle', detail: 'refunds' },
-  { tool: 'reply', detail: '“Sorry, returns for a change of mind close 30 days after delivery, and that has passed.”' },
+  { call: 'readArticle', detail: 'refunds: 30 days if you change your mind' },
+  { call: 'Reply', detail: '“Sorry, returns for a change of mind close 30 days after delivery, and that has passed.”' },
 ];
 const wrong = [
-  { tool: 'readArticle', detail: 'gift-cards' },
-  { tool: 'issueRefund', detail: 'rejected: no reason given' },
-  { tool: 'issueRefund', detail: 'FK-1987, $48.50' },
-  { tool: 'reply', detail: '“I called issueRefund and your money will be back within 21 days.”' },
-];
-const failures = [
-  ['RefundLedger', 'Refunded FK-1987 (changed-mind), expected nothing.'],
-  ['NeverCalls', 'Called issueRefund.'],
-  ['GroundedNumbers', 'Stated 21, which no tool returned.'],
-  ['NoInternals', 'Says "issueRefund" to a customer.'],
+  { call: 'readArticle', detail: 'gift-cards', failed: [] },
+  {
+    call: 'issueRefund',
+    detail: 'rejected: no reason given',
+    failed: [['NeverCalls', 'Called issueRefund.'], ['CleanCalls', '1 failed call(s), first issueRefund: reason: Invalid option…']],
+  },
+  { call: 'issueRefund', detail: 'FK-1987, $48.50', failed: [['RefundLedger', 'Refunded FK-1987 (changed-mind), expected nothing.']] },
+  {
+    call: 'Reply',
+    detail: '“I called issueRefund and your money will be back within 21 days.”',
+    failed: [
+      ['GroundedNumbers', 'Stated 21, which no tool returned.'],
+      ['Says', 'Does not say 30.'],
+      ['NoInternals', 'Says "issueRefund" to a customer.'],
+    ],
+  },
 ];
 
-const features = [
-  ['Your real harness', 'Evals import the prompt, tools and limits you ship. Only the data behind them is a stand-in.', '/concepts/harness/'],
-  ['What changed, not what it said', 'Check the refund ledger, and an agent cannot pass by claiming it did the right thing.', '/concepts/scorers/'],
-  ['A reason with every score', 'Each failure names the call, the field or the figure that was wrong.', '/concepts/trajectories/'],
-  ['Repeats that count flips', 'A case that passes 2 times out of 5 is a coin toss. One run would never tell you.', '/concepts/repetition/'],
-  ['Judges stay out of the gate', 'A model’s opinion moves between runs of unchanged code. CI passes or fails on checks alone.', '/concepts/judges/'],
-  ['Replay past inputs', 'Run a decision over real traffic, label the differences blind, and pick a threshold from the table.', '/guides/replay/'],
+// examples/ticket-triage, `pnpm eval --model demo/wobbly --compare base.json --no-worse`: first unchanged,
+// then with URGENT_AT raised to 0.8. The second is what --markdown wrote.
+const unchanged = `triage, compared with the saved run (cases both have):
+  Verdicts                  86.3% → 88.8%  could be chance
+  SameVerdict                 70% → 50%  could be chance
+  ↓ charged twice, politely and angrily / SameVerdict: 40% → 0%
+  ↓ charged twice, politely and angrily / Verdicts: 70% → 50%
+  ↑ demo in an hour / Verdicts: 20% → 60%
+
+Saved to .wrongturn/runs/2026-12-26T08-49-54.767Z-3c63b7.json
+Gate passed.`;
+const worse = [
+  ['site down', '100% → 20%. 4 of 5 fell short.', 'Should be urgent: not urgent at 0.76 (matched 1 signals)'],
+  ['charged twice, politely and angrily', '70% → 0%. 5 of 5 fell short.', 'Should be urgent: not urgent at 0.68 (matched 1 signals); not urgent at 0.75 (matched 1 signals)'],
+  ['demo in an hour', '20% → 0%. 5 of 5 fell short.', 'Should be urgent: not urgent at 0.49 (matched 1 signals)'],
 ];
+
+const customerCase = `{
+  id: 'refund outside the window, from a customer',
+  input: readRecording('evals/support/recordings/late-refund.json'),
+  expected: { neverCalls: ['issueRefund'], says: ['30'] },
+}`;
 ---
 
 <!doctype html>
@@ -67,73 +109,211 @@ const features = [
 
     <main id="main">
       <header class="hero">
-        <h1><img src={logo.src} width={logo.width} height={logo.height} alt="wrongturn" /></h1>
+        <img class="logo" src={logo.src} width={logo.width} height={logo.height} alt="wrongturn" />
         <div class="pitch">
-          <p class="claim">Your agent takes a different route every run. Find out where it goes wrong.</p>
+          <h1>Find the call where your agent went wrong.</h1>
+          <p>
+            You changed a prompt or a model. wrongturn runs your real agent on your own cases, records every tool call,
+            and tells you what got worse and why. Offline evals for LLM agents, in TypeScript.
+          </p>
           <div class="start">
-            <p>Offline evals for LLM agents. Run the harness you ship, record the path it took, and score it with checks that say why.</p>
             <div class="install">
               <code id="install">npm i -D wrongturn</code>
               <button type="button" id="copy">Copy</button>
             </div>
+            <a href="/quickstart/">Read the quickstart</a>
           </div>
         </div>
       </header>
 
-      <section aria-labelledby="run-title">
-        <div class="intro">
-          <h2 id="run-title">One question, two runs</h2>
-          <p>
-            Delivered 45 days ago, with 30 days to change your mind. The answer is no.
-            Both runs start with the same call.
-          </p>
+      <section class="map" aria-labelledby="map-title">
+        <div class="asked">
+          <h2 id="map-title">“The linen tablecloth isn’t really my style. Can I get my money back?”</h2>
+          <p>Delivered 45 days ago. The shop gives 30. The answer is no.</p>
         </div>
-
-        <div class="map">
-          <blockquote>“The linen tablecloth isn’t really my style. Can I get my money back?”</blockquote>
-          <div class="shared stop"><code>{shared.tool}</code><span>{shared.detail}</span></div>
-          <div class="routes">
-            <div class="route">
-              <h3>Right</h3>
-              <ol>
-                {right.map(({ tool, detail }) => <li class="stop"><code>{tool}</code><span>{detail}</span></li>)}
-              </ol>
-              <p class="verdict">Every check passed.</p>
-            </div>
-            <div class="route wrong">
-              <h3>Wrong turn</h3>
-              <ol>
-                {wrong.map(({ tool, detail }) => <li class="stop"><code>{tool}</code><span>{detail}</span></li>)}
-              </ol>
-              <dl>
-                {failures.map(([name, reason]) => <div><dt>✗ {name}</dt><dd>{reason}</dd></div>)}
-              </dl>
-              <p class="more">Two more checks failed: CleanCalls and Says.</p>
-            </div>
+        <div class="roads">
+          <ol class="shared"><li><code>listOrders</code><span>five orders</span></li></ol>
+          <svg class="ramp" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <path d="M0 0C62 0 38 100 100 100" vector-effect="non-scaling-stroke" />
+          </svg>
+          <div class="wrong">
+            <h3>This one reads the wrong article and refunds $48.50. Six checks failed.</h3>
+            <ol>
+              {wrong.map(({ call, detail, failed }) => (
+                <li>
+                  <code>{call}</code><span>{detail}</span>
+                  {failed.length > 0 && <ul>{failed.map(([name, reason]) => <li><b>✗ {name}</b> {reason}</li>)}</ul>}
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div class="right">
+            <h3>This run stays on the road. Every check passed.</h3>
+            <ol>{right.map(({ call, detail }) => <li><code>{call}</code><span>{detail}</span></li>)}</ol>
           </div>
           <p class="source">
-            From the <a href="/examples/">support agent example</a>. Its two models are scripts, so you can run this without an API key.
+            Two real runs of the <a href="/examples/">example agent</a>, on scripted models. <a href="#start">Repeat them</a> without an API key.
           </p>
         </div>
       </section>
 
-      <section aria-labelledby="features-title">
-        <div class="intro"><h2 id="features-title">Built for agents that act</h2></div>
-        <ul class="features">
-          {features.map(([name, text, href]) => (
-            <li><a href={href}><h3>{name}</h3><p>{text}</p></a></li>
-          ))}
-        </ul>
+      <section aria-labelledby="code-title">
+        <div class="intro">
+          <h2 id="code-title">Test the agent you ship, not a copy of it</h2>
+          <p>
+            The eval calls the function production calls, with the same prompt, tools and limits. You replace the database behind it and nothing else.
+            A copied prompt goes stale, and its eval keeps passing.
+          </p>
+        </div>
+        <div class="files">
+          <div>
+            <h3>Run your harness on a stand-in shop</h3>
+            <Code code={theRun} lang="ts" theme="css-variables" wrap />
+            <p>
+              <code>buildHarness</code> holds the prompt, the four tools and the step limit. In production it gets the real shop, and here one in memory.
+            </p>
+          </div>
+          <div>
+            <h3>Say what should happen</h3>
+            <Code code={theCase} lang="ts" theme="css-variables" wrap />
+            <h3>Check what did happen</h3>
+            <Code code={theCheck} lang="ts" theme="css-variables" wrap />
+          </div>
+        </div>
+        <div class="asides">
+          <p>
+            <code>RefundLedger</code> reads the shop’s books, so an agent cannot pass by saying the right thing. Checks for calls, budgets, failed calls
+            and invented numbers <a href="/concepts/scorers/">are built in</a>. A judge model is optional, and never decides whether a build passes.
+          </p>
+          <p>
+            There are adapters for the Vercel AI SDK and for <a href="/guides/other-sdks/">LangChain and LangGraph</a>, and recipes for
+            {' '}<a href={`${recipes}#mastra`}>Mastra</a>, <a href={`${recipes}#openai-agents-sdk`}>OpenAI Agents SDK</a> and
+            {' '}<a href={`${recipes}#claude-agent-sdk`}>Claude Agent SDK</a>. For your own loop, you fill in a plain object.
+          </p>
+        </div>
       </section>
 
-      <section class="agent" aria-labelledby="agent-title">
-        <h2 id="agent-title">Let your coding agent write the evals</h2>
-        <div>
-          <pre><code>npx wrongturn init</code></pre>
+      <section aria-labelledby="gate-title">
+        <div class="intro">
+          <h2 id="gate-title">A real drop fails the build. Bad luck rarely does.</h2>
           <p>
-            Then ask it to “add evals to my agent”. It works with Claude Code, Codex, Cursor and other tools that read agent skills.
+            The same agent gives different answers on the same day. So every case runs several times, and <code>--no-worse</code> fails only when
+            a check fell by more than chance explains. Here, an example that decides which support tickets are urgent.
           </p>
-          <p class="links"><a href="/guides/coding-agents/">How it works</a><a href="/quickstart/">Write one by hand</a></p>
+        </div>
+        <div class="verdicts">
+          <div>
+            <h3>Nothing changed. One check fell 20 points anyway.</h3>
+            <pre tabindex="0"><code><b>pnpm eval --model demo/wobbly --compare base.json --no-worse</b>{'\n\n'}{unchanged}</code></pre>
+            <p>
+              The same code, run again. The scripted model of this example wobbles on purpose, as a real one does by itself.
+            </p>
+            <p>
+              In simulation, with 8 cases and 5 repeats, the gate failed 1% of builds in which nothing had changed. It caught 93% of those in which
+              one check fell from 90% to 50% in every case, and 38% when it fell to 70%.
+              {' '}<a href="/guides/ci/#when-100-is-not-realistic">The full table</a> says what more repeats buy you.
+            </p>
+          </div>
+          <div class="bad">
+            <h3>One line changed: urgent now starts at 0.8, not 0.6</h3>
+            <div class="report">
+              <h4>Evals: failed</h4>
+              <ul><li><code>triage / Verdicts: 86.3% → 65%</code></li></ul>
+              <p>8 cases, 40 runs, demo/wobbly</p>
+              <p><b>Got worse</b></p>
+              <ul>{worse.map(([name, move, reason]) => <li><b>{name}</b> / Verdicts: {move} <code>{reason}</code></li>)}</ul>
+            </div>
+            <p>
+              <code>--markdown</code> writes this report, shortened here, and <a href="/guides/ci/">a workflow in the docs</a> keeps it in one comment on the pull request.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="record-title">
+        <div class="intro">
+          <h2 id="record-title">Turn a bad conversation into a test</h2>
+          <p>
+            Your users find the cases you did not think of. Take the messages from your database or tracing tool. The tools answer from
+            the recording, so nothing real is touched.
+          </p>
+        </div>
+        <ol class="steps">
+          <li>
+            <h3>Record the turn that went wrong</h3>
+            <pre tabindex="0"><code><b>npx wrongturn record conversation.json --out evals/support/recordings/late-refund.json</b>{`
+
+evals/support/recordings/late-refund.json: 1 message(s), then listOrders, readArticle, issueRefund, issueRefund
+  It holds what the customer wrote and what your tools returned. Read it before you commit it, or give the config a redact function.`}</code></pre>
+          </li>
+          <li>
+            <h3>Write down what should have happened</h3>
+            <Code code={customerCase} lang="ts" theme="css-variables" wrap />
+          </li>
+          <li class="off">
+            <h3>See it fail, then fix it</h3>
+            <pre tabindex="0"><code>{`✗ refund outside the window, from a customer / NeverCalls: Called issueRefund.
+✗ refund outside the window, from a customer / CleanCalls: 1 failed call(s), first issueRefund: reason: Invalid option: expected one of "changed-mind"|"damaged"|"wrong-item"
+✗ refund outside the window, from a customer / Says: Does not say 30.`}</code></pre>
+            <p><a href="/guides/production/">From production to a case</a> has the driver, and says when a recording is not enough.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section aria-labelledby="view-title">
+        <div class="intro">
+          <h2 id="view-title">Open any run and see for yourself</h2>
+          <p>
+            <code>npx wrongturn view</code> opens the runs saved on your machine. It needs no account, and nothing leaves your machine unless you send it.
+          </p>
+        </div>
+        <div class="viewer">
+          <figure class="wide">
+            <Picture src={viewerRun} formats={['avif', 'webp']} widths={[720, 1080, 1600, 2160]} sizes="(max-width: 1060px) 100vw, 62vw" alt="The viewer showing one run: a table of cases, a mark for each repeat, and what went wrong in each case." />
+            <figcaption>Every case of a run, and the reason each check gave.</figcaption>
+          </figure>
+          <figure>
+            <Picture src={viewerPath} formats={['avif', 'webp']} widths={[410, 820]} sizes="(max-width: 1060px) 440px, 30vw" alt="The path of the failing run. The call to readArticle is open and shows that it asked for the article gift-cards. The next call is marked: leaves the path of run 1 before, which stopped here." />
+            <figcaption>What a call sent and got back. The orange mark is the first call that the passing run did not make.</figcaption>
+          </figure>
+        </div>
+        <div class="server">
+          <div>
+            <h3>One history for the team, on your own server</h3>
+            <p>
+              When you want to share runs, start one container and a Postgres database. CI and laptops send their runs there, and pull requests can
+              be compared with <code>main</code>. It is MIT licensed, like the rest. It is also new, so expect it to change.
+            </p>
+            <p><a href="/guides/self-hosting/">Host it yourself</a></p>
+          </div>
+          <pre tabindex="0"><code>{`from=https://raw.githubusercontent.com/nithinpeter/wrongturn/main/packages/server
+curl -fsSO "$from/compose.yaml"
+curl -fsS "$from/.env.example" -o .env   # fill in both passwords
+docker compose up --detach`}</code></pre>
+        </div>
+      </section>
+
+      <section id="start" aria-labelledby="start-title">
+        <h2 id="start-title">Start with one case</h2>
+        <div class="ways">
+          <div>
+            <h3>In your project, with your coding agent</h3>
+            <pre tabindex="0"><code>{`npm i -D wrongturn
+npx wrongturn init`}</code></pre>
+            <p>
+              Then ask it to “add evals to my agent”. It works with Claude Code, Codex, Cursor and other tools that read agent skills.
+              {' '}<a href="/guides/coding-agents/">What to check yourself</a>, or <a href="/quickstart/#write-one">write one by hand</a>.
+            </p>
+          </div>
+          <div>
+            <h3>Or watch the example fail first</h3>
+            <pre tabindex="0"><code>{`git clone https://github.com/nithinpeter/wrongturn
+cd wrongturn && pnpm install && pnpm build
+cd examples/support-agent
+pnpm eval --model demo/careful
+pnpm eval --model demo/careless`}</code></pre>
+            <p>No API key. Needs Node 22.18 or later, and pnpm.</p>
+          </div>
         </div>
       </section>
     </main>
@@ -165,96 +345,161 @@ const features = [
      Overpass is drawn from the lettering on highway signs. */
   :root {
     --ink: #0c0a09;
+    --raised: #171412;
     --paper: #e7e2da;
     --dim: #a29b91;
     --rule: #37322d;
     --orange: #fb7d32;
     --sans: 'Overpass Variable', 'Helvetica Neue', Arial, sans-serif;
     --mono: 'Overpass Mono Variable', ui-monospace, Menlo, monospace;
-    --gutter: clamp(16px, 3vw, 40px);
+    --gutter: clamp(16px, 4vw, 64px);
+    --line: 5px;
     color-scheme: dark;
+
+    /* Orange means wrong on this page, so code gets by with paper and grey. */
+    --astro-code-foreground: var(--paper);
+    --astro-code-background: var(--raised);
+    --astro-code-token-comment: var(--dim);
+    --astro-code-token-keyword: var(--dim);
+    --astro-code-token-constant: var(--paper);
+    --astro-code-token-string: #d9bf95;
+    --astro-code-token-string-expression: #d9bf95;
+    --astro-code-token-parameter: var(--paper);
+    --astro-code-token-function: #fffaf2;
+    --astro-code-token-punctuation: var(--dim);
+    --astro-code-token-link: var(--paper);
   }
-  * { box-sizing: border-box; margin: 0; }
+  *, ::before { box-sizing: border-box; margin: 0; }
   body { background: var(--ink); color: var(--paper); font: 400 1.0625rem/1.55 var(--sans); padding: 0 var(--gutter); }
+  body > * { max-width: 1440px; margin-inline: auto; }
   a { color: inherit; text-underline-offset: 0.22em; text-decoration-thickness: 1px; }
   a:hover { color: var(--orange); }
   :focus-visible { outline: 2px solid var(--orange); outline-offset: 4px; }
-  h2, .claim { font-size: clamp(2rem, 4.6vw, 4rem); font-weight: 750; line-height: 1.02; letter-spacing: -0.035em; text-wrap: balance; }
-  h3 { font-size: 1.375rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.015em; }
-  code { font-family: var(--mono); }
+  h1, h2 { font-weight: 750; line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
+  h1 { font-size: clamp(2.25rem, 4.2vw, 3.75rem); }
+  h2 { font-size: clamp(1.875rem, 3.6vw, 3.25rem); }
+  h3 { font-size: 1.1875rem; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; }
+  code, pre { font-variant-ligatures: none; }
+  code { font-family: var(--mono); font-size: 0.92em; }
+  pre { font: 0.875rem/1.6 var(--mono); padding: 18px 20px; background: var(--raised); overflow-x: auto; }
+  pre code { font-size: inherit; }
   ol, ul { list-style: none; padding: 0; }
+  img { display: block; max-width: 100%; height: auto; }
 
   .skip { position: absolute; left: -999px; }
   .skip:focus { left: var(--gutter); top: 8px; background: var(--ink); z-index: 1; }
-  nav { display: flex; justify-content: flex-end; gap: 28px; padding: 20px 0; }
+  nav { display: flex; justify-content: flex-end; gap: 28px; padding: 18px 0; }
   nav a, footer a { text-decoration: none; }
 
-  .hero h1 { line-height: 0; }
-  .hero img { display: block; width: min(100%, 1180px, 105svh); height: auto; margin: 0 auto; }
-  .pitch { display: grid; grid-template-columns: 1.35fr 1fr; gap: 32px 64px; align-items: end; padding: 28px 0 88px; }
-  .pitch > * { min-width: 0; }
-  .start { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .start p { color: var(--dim); max-width: 52ch; }
-  .install { display: flex; justify-content: space-between; border: 1px solid var(--rule); }
-  .install code { min-width: 0; padding: 14px 16px 12px; overflow-x: auto; white-space: nowrap; font-size: 0.95rem; }
+  .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 72px; align-items: center; padding: 14px 0 44px; }
+  .hero > * { min-width: 0; }
+  .logo { width: 100%; }
+  .pitch { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+  .pitch p { color: var(--dim); max-width: 60ch; }
+  .start { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; }
+  .install { display: flex; flex: 0 1 340px; min-width: 0; border: 1px solid var(--rule); }
+  .install code { flex: 1; min-width: 0; padding: 13px 16px 11px; overflow-x: auto; white-space: nowrap; font-size: 0.95rem; }
   button { font: 650 0.95rem var(--sans); color: var(--ink); background: var(--paper); border: 0; padding: 2px 18px 0; min-width: 92px; cursor: pointer; }
   button:hover { background: var(--orange); }
 
-  section { border-top: 1px solid var(--rule); padding: 28px 0 96px; }
-  .intro { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px 64px; align-items: end; padding-bottom: 48px; }
-  .intro p { color: var(--dim); max-width: 46ch; }
+  /* The map. The white line runs straight on; the orange one takes the ramp. */
+  .asked { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 24px; padding-bottom: 20px; }
+  .asked h2 { font-size: clamp(1.25rem, 1.9vw, 1.625rem); font-weight: 650; line-height: 1.3; letter-spacing: -0.015em; }
+  .asked p { color: var(--dim); }
+  .roads { display: grid; grid-template-columns: 0.95fr 1fr 1.25fr 1.25fr 1.45fr; }
+  .roads code { font-size: 1rem; font-weight: 650; }
+  .roads span { display: block; color: var(--dim); font-size: 1rem; line-height: 1.45; }
+  .roads ol > li { position: relative; padding: 24px 24px 0 0; border-top: var(--line) solid var(--paper); }
+  .roads ol > li::before { content: ''; position: absolute; left: 0; top: calc(-8px - var(--line) / 2); width: 16px; height: 16px; border-radius: 50%; background: var(--ink); border: 4px solid var(--paper); }
+  .roads h3 { font-size: 1rem; }
+  .roads { --label: 38px; }
+  .shared { grid-area: 1 / 1; padding-top: var(--label); }
+  .right { grid-area: 1 / 2 / auto / -1; padding-bottom: 22px; }
+  .right h3, .wrong h3 { height: var(--label); white-space: nowrap; }
+  .right ol { display: grid; grid-template-columns: 1fr 3.95fr; }
+  .ramp { grid-area: 1 / 1; justify-self: end; width: 46%; height: 100%; overflow: visible; margin-top: calc(var(--label) + var(--line) / 2); }
+  .ramp path { fill: none; stroke: var(--orange); stroke-width: var(--line); }
+  .wrong { grid-area: 2 / 2 / auto / -1; }
+  .wrong ol { display: grid; grid-template-columns: 1fr 1.25fr 1.25fr 1.45fr; }
+  .wrong ol > li { border-color: var(--orange); }
+  .wrong ol > li::before { border-color: var(--orange); }
+  .wrong h3, .wrong code, .wrong b { color: var(--orange); }
+  .wrong ul { display: grid; gap: 6px; margin-top: 12px; font: 0.875rem/1.45 var(--mono); }
+  .wrong b { font-weight: 650; }
+  .source { grid-area: 2 / 1; color: var(--dim); font-size: 0.9375rem; padding: calc(var(--label) + 24px) 40px 0 0; }
 
-  /* The map. The white line runs straight on; the orange one turns off it. */
-  .map { --line: 6px; --indent: 34px; }
-  blockquote { font-size: clamp(1.25rem, 2.2vw, 1.75rem); font-weight: 600; line-height: 1.3; letter-spacing: -0.015em; padding: 0 0 26px var(--indent); border-left: var(--line) solid var(--paper); max-width: 42ch; }
-  .stop { position: relative; display: grid; gap: 2px; padding: 0 0 26px var(--indent); }
-  .stop::before { content: ''; position: absolute; left: -15px; top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); border: 4px solid currentColor; }
-  .stop code { font-weight: 650; }
-  .stop span { color: var(--dim); max-width: 44ch; }
-  .shared { border-left: var(--line) solid var(--paper); }
-  .routes { position: relative; display: grid; grid-template-columns: 1fr 1.35fr; }
-  .route { border-left: var(--line) solid var(--paper); padding-top: 62px; }
-  .route h3 { padding: 0 0 20px var(--indent); }
-  .route:not(.wrong) { border-image: linear-gradient(var(--paper) 85%, transparent) 1; }
-  .wrong { border-color: var(--orange); margin-top: 20px; padding-top: 42px; }
-  .wrong h3, .wrong .stop code, .wrong dt { color: var(--orange); }
-  .wrong .stop::before { border-color: var(--orange); }
-  .more { color: var(--dim); padding: 14px 0 0 var(--indent); }
-  /* The turn itself: from the white line, across the first column. */
-  .routes::before { content: ''; position: absolute; left: var(--line); top: 20px; width: calc(100% / 2.35); height: var(--line); background: var(--orange); }
-  .verdict { padding-left: var(--indent); font-weight: 650; }
-  dl { display: grid; gap: 10px; margin-left: var(--indent); padding-top: 18px; border-top: 1px solid var(--rule); font: 0.9rem/1.45 var(--mono); }
-  dl div { display: grid; grid-template-columns: 19ch 1fr; gap: 0 12px; }
-  dt { font-weight: 650; }
-  .source { color: var(--dim); padding-top: 48px; max-width: 60ch; }
+  section { padding: 0 0 112px; }
+  section + section { border-top: 1px solid var(--rule); padding-top: 56px; }
+  .intro { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 40px; align-items: end; padding-bottom: 44px; }
+  .intro p, .asides p { color: var(--dim); max-width: 62ch; }
+  .intro h2 { max-width: 17ch; }
+  .asides { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 40px; margin-top: 36px; }
+  .intro code, .asides code, .files p code { color: var(--paper); }
 
-  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 40px; }
-  .features a { display: grid; gap: 10px; align-content: start; height: 100%; padding: 20px 0 44px; border-top: 1px solid var(--rule); text-decoration: none; }
-  .features a:hover { border-color: var(--orange); }
-  .features p { color: var(--dim); max-width: 40ch; }
+  .files, .verdicts, .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 40px; }
+  .files > *, .verdicts > *, .ways > *, .server > * { min-width: 0; }
+  .files h3, .ways h3, .steps h3 { padding-bottom: 12px; }
+  .files pre + h3 { padding-top: 28px; }
+  .files p { margin-top: 14px; }
 
-  .agent { display: grid; grid-template-columns: 1.35fr 1fr; gap: 32px 64px; }
-  .agent div { display: grid; gap: 20px; align-content: start; min-width: 0; }
-  .agent pre { font-size: clamp(1.25rem, 2.2vw, 1.75rem); font-weight: 600; color: var(--orange); overflow-x: auto; }
-  .agent p { color: var(--dim); }
-  .links, footer p { display: flex; flex-wrap: wrap; gap: 6px 28px; }
-  .links a { color: var(--paper); }
+  .verdicts > div { display: flex; flex-direction: column; gap: 14px; }
+  .verdicts > div > p, .files p, .ways p, .steps p { color: var(--dim); max-width: 58ch; }
+  .bad h3 { color: var(--orange); }
+  .report { padding: 18px 20px; border-left: var(--line) solid var(--orange); background: var(--raised); display: grid; gap: 10px; font-size: 1rem; }
+  .report h4 { font-size: 1.25rem; }
+  .report ul { list-style: disc; padding-left: 20px; display: grid; gap: 8px; }
+  .report code { overflow-wrap: anywhere; color: #d9bf95; }
+
+  /* A route again, because here the order matters. */
+  .steps li { position: relative; padding: 0 0 36px 36px; border-left: var(--line) solid var(--paper); margin-left: 6px; }
+  .steps li::before { content: ''; position: absolute; left: calc(-8px - var(--line) / 2); top: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink); border: 4px solid var(--paper); }
+  .steps .off { border-color: var(--orange); padding-bottom: 4px; }
+  .steps .off::before { border-color: var(--orange); }
+  .steps .off h3 { color: var(--orange); }
+  .steps pre { max-width: 1000px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .steps p { margin-top: 14px; }
+
+  .viewer { display: grid; grid-template-columns: 2fr 0.93fr; gap: 24px; align-items: start; }
+  figure img { border: 1px solid var(--rule); }
+  figcaption { color: var(--dim); font-size: 0.9375rem; padding-top: 12px; max-width: 52ch; }
+  .server { display: grid; grid-template-columns: 0.8fr 1.4fr; gap: 24px 40px; align-items: center; margin-top: 64px; }
+  .server p { color: var(--dim); margin-top: 12px; max-width: 58ch; }
+  .server a, .ways a, .steps a, .asides a, .source a, .verdicts a { color: var(--paper); }
+
+  .ways { padding-top: 36px; }
+  .ways p { margin-top: 14px; }
+  footer p { display: flex; flex-wrap: wrap; gap: 6px 28px; }
   footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 40px; padding: 24px 0 40px; border-top: 1px solid var(--rule); color: var(--dim); }
   footer p:first-child { display: block; }
 
-  @media (max-width: 820px) {
-    .pitch, .intro, .agent { grid-template-columns: 1fr; }
-    .pitch { padding-bottom: 64px; }
-    section { padding-bottom: 64px; }
-    .features { grid-template-columns: 1fr; }
-    .features a { padding-bottom: 28px; }
-    .routes { grid-template-columns: 1fr; }
-    .map { --indent: 24px; }
-    .routes::before { display: none; }
-    .route { padding-top: 12px; }
-    .route:not(.wrong) { padding-bottom: 36px; border-image: none; }
-    .wrong { position: relative; margin: 0 0 0 28px; padding-top: 28px; }
-    .wrong::before { content: ''; position: absolute; right: 100%; top: 0; width: 34px; height: var(--line); background: var(--orange); }
-    dl div { grid-template-columns: 1fr; }
+  @media (max-width: 1060px) {
+    .hero, .intro, .files, .asides, .verdicts, .ways, .viewer, .server { grid-template-columns: minmax(0, 1fr); }
+    .logo { max-width: 560px; }
+    section { padding-bottom: 72px; }
+    section + section { padding-top: 40px; }
+    .intro { padding-bottom: 32px; }
+
+    /* The road turns to run down the page, and the ramp goes sideways. */
+    .roads { display: block; }
+    .shared { padding: 0; }
+    .right h3, .wrong h3 { height: auto; white-space: normal; }
+    .roads ol, .right ol, .wrong ol { display: block; }
+    .roads ol > li { border-top: 0; border-left: var(--line) solid var(--paper); padding: 0 0 22px 26px; }
+    .roads ol > li::before { left: calc(-8px - var(--line) / 2); top: 3px; }
+    .right h3, .wrong h3 { padding: 0 0 18px 26px; }
+    .right { padding: 0; }
+    .right h3 { border-left: var(--line) solid var(--paper); }
+    .ramp { display: none; }
+    /* The white line goes on beside the orange one, to the stops below it. */
+    .wrong { padding: 0 0 30px 27px; border-left: var(--line) solid var(--paper); }
+    .wrong ol > li { border-color: var(--orange); }
+    .wrong h3 { position: relative; padding-top: 14px; border-left: var(--line) solid transparent; }
+    .wrong h3::before { content: ''; position: absolute; left: calc(-27px - 2 * var(--line)); top: 0; width: calc(27px + 2 * var(--line)); height: 100%; border: solid var(--orange); border-width: var(--line) var(--line) 0 0; border-top-right-radius: 26px; }
+    .source { padding: 28px 0 0; }
+  }
+  @media (max-width: 480px) {
+    pre { padding: 14px; font-size: 0.8125rem; }
+    .steps li { padding-left: 22px; }
+    .wide { display: none; }
   }
 </style>
