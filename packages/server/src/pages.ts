@@ -1,5 +1,5 @@
 /** The pages around the viewer: signing in, projects and their settings. */
-import type { ApiKey, Project } from './db.js';
+import type { Activity, ApiKey, Member, Project } from './db.js';
 
 class Html {
   constructor(readonly text: string) {}
@@ -44,6 +44,9 @@ form.row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin
 label { display: grid; gap: .25rem; font-weight: 600; }
 input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--field); border-radius: 4px; padding: .5rem .7rem; width: 20rem; max-width: 100%; }
 button { font: inherit; color: var(--paper); background: var(--ink); border: 1px solid var(--ink); border-radius: 4px; padding: .5rem 1rem; cursor: pointer; }
+a.button { display: inline-block; color: var(--paper); background: var(--ink); border-radius: 4px; padding: .5rem 1rem; text-decoration: none; }
+label.check { display: flex; gap: .5rem; align-items: center; font-weight: 400; align-self: flex-end; padding-bottom: .55rem; }
+label.check input { width: 1.1rem; height: 1.1rem; }
 button.quiet { color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: .2em; }
 button.danger { background: var(--wrong); border-color: var(--wrong); }
 .scroll { overflow-x: auto; }
@@ -70,16 +73,18 @@ const problem = (text: string | undefined) => text && html`<p class="wrong" role
 const day = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : 'never');
 
 /** The form goes to the page's own address, so that `?next=` and the run after the `#` are not lost. */
-export function loginPage(error?: string): string {
+export function loginPage({ error, password, sso }: { error?: string; password: boolean; sso?: string }): string {
+  const withAccount = sso && html`<p><a class="button" href="${sso}">Sign in with your company account</a></p>`;
   return page('Sign in · wrongturn', undefined, html`<h1>Sign in</h1>
 ${problem(error)}
-<form class="row" method="post">
-<label>Password <input type="password" name="password" autocomplete="current-password" required autofocus></label>
+${withAccount}
+${password && html`<form class="row" method="post">
+<label>${sso ? 'Admin password' : 'Password'} <input type="password" name="password" autocomplete="current-password" required></label>
 <button>Sign in</button>
-</form>`);
+</form>`}`);
 }
 
-export function projectsPage(projects: Project[], error?: string): string {
+export function projectsPage(projects: Project[], { error, admin }: { error?: string; admin: boolean }): string {
   const list = html`<div class="scroll"><table>
 <thead><tr><th>Project</th><th>Runs</th><th>Latest</th></tr></thead>
 <tbody>${projects.map(({ name, runs, latest }) => html`<tr><td><a href="/p/${name}/">${name}</a></td><td>${runs}</td><td>${day(latest)}</td></tr>`)}</tbody>
@@ -92,7 +97,8 @@ ${problem(error)}
 <form class="row" method="post" action="/projects">
 <label>Name <input name="name" placeholder="support-agent" pattern="[a-z0-9]([a-z0-9\\-]*[a-z0-9])?" maxlength="60" title="Lowercase letters, numbers and dashes" autocapitalize="none" required></label>
 <button>Create project</button>
-</form>`);
+</form>
+${admin && html`<p><a href="/activity">Activity</a></p>`}`);
 }
 
 export interface NewKey {
@@ -101,7 +107,16 @@ export interface NewKey {
   origin: string;
 }
 
-export function settingsPage(project: string, keys: ApiKey[], { created, error }: { created?: NewKey; error?: string } = {}): string {
+export interface Settings {
+  keys: ApiKey[];
+  members: Member[];
+  /** Whether people can sign in with an account, so that members mean anything. */
+  sso: boolean;
+  created?: NewKey;
+  error?: string;
+}
+
+export function settingsPage(project: string, { keys, members, sso, created, error }: Settings): string {
   const shown = created && html`<h2>Your new key</h2>
 <p>Copy it now, because it is not shown again. Put it in <code>.env</code> next to <code>wrongturn.config.ts</code>, or in your CI's secrets:</p>
 <pre>WRONGTURN_URL=${created.origin}
@@ -109,23 +124,43 @@ WRONGTURN_API_KEY=${created.key}</pre>
 <p>Every <code>wrongturn run</code> is then sent here too, with its inputs and replies.</p>`;
 
   const list = html`<div class="scroll"><table>
-<thead><tr><th>Name</th><th>Starts with</th><th>Created</th><th>Last used</th><th></th></tr></thead>
-<tbody>${keys.map((key) => html`<tr><td>${key.name}</td><td><code>${key.prefix}</code></td><td>${day(key.createdAt)}</td><td>${day(key.lastUsedAt)}</td>
+<thead><tr><th>Name</th><th>Starts with</th><th>Can</th><th>Created</th><th>Last used</th><th></th></tr></thead>
+<tbody>${keys.map((key) => html`<tr><td>${key.name}</td><td><code>${key.prefix}</code></td><td>${key.canRead ? 'send and read' : 'send'}</td><td>${day(key.createdAt)}</td><td>${day(key.lastUsedAt)}</td>
 <td><form method="post" action="/p/${project}/keys/${key.id}/delete"><button class="quiet" aria-label="Revoke ${key.name}">Revoke</button></form></td></tr>`)}</tbody>
 </table></div>`;
 
+  const people = html`<h2>Members</h2>
+<p>Only members and admins see this project. <code>@acme.com</code> lets in everyone with an address there. Managers can change these settings.</p>
+${members.length > 0 && html`<div class="scroll"><table>
+<thead><tr><th>Address</th><th>Can</th><th></th></tr></thead>
+<tbody>${members.map(({ email, manages }) => html`<tr><td>${email}</td><td>${manages ? 'manage' : 'view'}</td>
+<td><form method="post" action="/p/${project}/members/remove"><input type="hidden" name="email" value="${email}"><button class="quiet" aria-label="Remove ${email}">Remove</button></form></td></tr>`)}</tbody>
+</table></div>`}
+<form class="row" method="post" action="/p/${project}/members">
+<label>Address <input name="email" placeholder="maya@acme.com" pattern="[^@\\s]*@[^@\\s]+" maxlength="200" title="An email address, or @company.com" autocapitalize="none" required></label>
+<label class="check"><input type="checkbox" name="manages"> Can manage</label>
+<button>Add member</button>
+</form>`;
+
   return page(`Settings · ${project} · wrongturn`, html`<span class="soft">/</span><a href="/p/${project}/">${project}</a>`, html`<h1>Settings</h1>
+${problem(error)}
 ${shown}
 <h2>API keys</h2>
-<p>A key can send runs to this project. It cannot read them.</p>
+<p>A key can send runs to this project. CI also needs to read them, to compare a pull request with <code>server:main</code>.</p>
 ${keys.length > 0 && list}
 <form class="row" method="post" action="/p/${project}/keys">
 <label>Name <input name="name" placeholder="CI" maxlength="60" required></label>
+<label class="check"><input type="checkbox" name="read"> Can also read runs</label>
 <button>Create key</button>
+</form>
+${sso && people}
+<h2>Delete one run</h2>
+<form class="row" method="post" action="/p/${project}/runs/delete">
+<label>Its id, from the end of its address <input name="id" autocomplete="off" autocapitalize="none" required></label>
+<button class="danger">Delete run</button>
 </form>
 <h2>Delete this project</h2>
 <p>Deletes its runs and keys from this server, for good. Runs saved on your own machine stay.</p>
-${problem(error)}
 <form class="row" method="post" action="/p/${project}/delete">
 <label>Type ${project} to confirm <input name="confirm" autocomplete="off" autocapitalize="none" required></label>
 <button class="danger">Delete project</button>
@@ -134,4 +169,13 @@ ${problem(error)}
 
 export function messagePage(title: string, text: string): string {
   return page(`${title} · wrongturn`, undefined, html`<h1>${title}</h1><p>${text}</p><p><a href="/">All projects</a></p>`);
+}
+
+export function activityPage(activity: Activity[]): string {
+  return page('Activity · wrongturn', html``, html`<h1>Activity</h1>
+<p>The latest ${activity.length} changes and sign-ins. Times are in UTC.</p>
+<div class="scroll"><table>
+<thead><tr><th>When</th><th>Who</th><th>Project</th><th>What</th></tr></thead>
+<tbody>${activity.map(({ at, who, project, what }) => html`<tr><td>${at.toISOString().slice(0, 16).replace('T', ' ')}</td><td>${who}</td><td>${project}</td><td>${what}</td></tr>`)}</tbody>
+</table></div>`);
 }

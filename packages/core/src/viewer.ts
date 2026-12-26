@@ -5,7 +5,7 @@ import { type Comparison, compareResults } from './compare.js';
 import type { RunInfo, SavedRun } from './saved-run.js';
 import { modelOf, summarise, type Summary } from './summary.js';
 
-export { isSavedRun, type RunInfo, type SavedRun } from './saved-run.js';
+export { covers, isSavedRun, type RunInfo, type SavedRun } from './saved-run.js';
 
 /** A run without its cases: all that the list needs. */
 export interface ListedRun extends RunInfo {

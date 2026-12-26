@@ -19,7 +19,7 @@ Record from what the SDK or the harness reports. Do not write a second loop: tha
 | The project uses | Record from | Script the model with |
 |---|---|---|
 | [Vercel AI SDK 7](#vercel-ai-sdk) | `runAgent` in `wrongturn/ai-sdk` | `MockLanguageModelV4` in `ai/test` |
-| [LangChain, LangGraph](#langchain-and-langgraph) | the messages in the final state | `fakeModel` in `@langchain/core/testing` |
+| [LangChain, LangGraph](#langchain-and-langgraph) | `recordRun` in `wrongturn/langchain` | `fakeModel` in `@langchain/core/testing` |
 | [OpenAI Agents SDK](#openai-agents-sdk) | `rawResponses` and `newItems` | an object with the SDK's `Model` interface |
 | [Claude Agent SDK](#claude-agent-sdk) | the messages of `query` | a local server in the place of the API |
 | [Mastra](#mastra) | `steps` of the result of `agent.generate` | `MastraLanguageModelV2Mock` in `@mastra/core/test-utils/llm-mock` |
@@ -49,38 +49,20 @@ It takes what `generateText` takes. This needs `ai` 7. On an older version, buil
 
 ## LangChain and LangGraph
 
+Works with any runnable of LangChain.js 1 or LangGraph.js 1. It listens through callbacks, so it also records what leaves nothing in the final state: every model call, tool and graph node.
+
 ```ts
-import { AIMessage, type BaseMessage, ToolMessage } from '@langchain/core/messages';
-import type { AgentTrace, ToolCall } from 'wrongturn';
+import { recordRun } from 'wrongturn/langchain';
 
-/** Change this to how the project words a failed tool, if it does not set `status`. */
-const FAILED = /^Error( executing tool)?:/;
-
-export function traceOfMessages(messages: BaseMessage[]): AgentTrace {
-  const toolCalls: ToolCall[] = [];
-  let steps = 0;
-  let last: AIMessage | undefined;
-
-  for (const message of messages) {
-    if (message instanceof AIMessage) {
-      steps += 1;
-      last = message;
-      for (const { id, name, args } of message.tool_calls ?? []) {
-        toolCalls.push({ id: id ?? `${steps}-${name}`, step: steps, name, input: structuredClone(args) });
-      }
-    } else if (message instanceof ToolMessage) {
-      const call = toolCalls.find(({ id }) => id === message.tool_call_id);
-      if (call && (message.status === 'error' || FAILED.test(message.text))) call.error = message.text;
-      else if (call) call.output = message.text;
-    }
-  }
-
-  const finishReason = last?.tool_calls?.length ? 'tool-calls' : 'stop';
-  return { toolCalls, text: last?.text ?? '', steps, finishReason, timedOut: false };
+async task(input, { modelId }) {
+  const graph = buildGraph({ model: chatModel(modelId ?? PRODUCTION_MODEL), ...standIns });
+  return recordRun((config) => graph.invoke({ messages: [input] }, config), { timeout: 60_000 });
 }
 ```
 
-Model calls that do not end up in `messages`, such as a router, are not in `steps`.
+Merge `config` into the project's own if it passes one. `result` holds what `invoke` returned, and `nodes` the graph nodes it passed. `createJudge({ model, modelId })` makes a judge from a chat model.
+
+Find out how the project reports a failed tool. A `ToolMessage` with `status: 'error'` and a throw are recorded as errors; a tool that returns `"Error: ..."` as ordinary text is not, so check its output yourself.
 
 Script the model with `fakeModel`. `model.calls` holds the messages of every call, so you can check what the model was sent:
 

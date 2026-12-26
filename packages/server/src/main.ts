@@ -1,9 +1,11 @@
 import pg from 'pg';
 
 import { createApp } from './app.js';
-import type { Database } from './db.js';
+import { type Database, Store } from './db.js';
+import type { SsoSettings } from './sso.js';
 
 const MIN_PASSWORD = 12;
+const CLEANING_MS = 6 * 60 * 60 * 1000;
 
 function required(name: string, purpose: string): string {
   const value = process.env[name];
@@ -12,9 +14,32 @@ function required(name: string, purpose: string): string {
   process.exit(1);
 }
 
-const password = required('WRONGTURN_PASSWORD', 'the password people sign in with');
-if (password.length < MIN_PASSWORD) {
+const list = (name: string) =>
+  (process.env[name] ?? '')
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+
+function ssoSettings(): SsoSettings | undefined {
+  if (!process.env.OIDC_ISSUER) return undefined;
+  return {
+    issuer: process.env.OIDC_ISSUER,
+    clientId: required('OIDC_CLIENT_ID', 'from the application you registered with your provider'),
+    clientSecret: required('OIDC_CLIENT_SECRET', 'from the application you registered with your provider'),
+    publicUrl: required('PUBLIC_URL', 'where people reach this server, such as https://evals.example.com').replace(/\/+$/, ''),
+  };
+}
+
+const sso = ssoSettings();
+const password = sso ? process.env.WRONGTURN_PASSWORD || undefined : required('WRONGTURN_PASSWORD', 'what people sign in with');
+if (password !== undefined && password.length < MIN_PASSWORD) {
   console.error(`WRONGTURN_PASSWORD needs at least ${MIN_PASSWORD} characters: anyone who has it can read every run`);
+  process.exit(1);
+}
+
+const keepDays = process.env.KEEP_RUNS_DAYS ? Number(process.env.KEEP_RUNS_DAYS) : undefined;
+if (keepDays !== undefined && !(Number.isInteger(keepDays) && keepDays > 0)) {
+  console.error('KEEP_RUNS_DAYS needs a whole number of days above 0');
   process.exit(1);
 }
 
@@ -45,12 +70,31 @@ const db: Database = {
 };
 
 const port = Number(process.env.PORT || 4747);
-const server = await createApp({ db, password }).catch((error: Error) => {
+const server = await createApp({
+  db,
+  password,
+  sso,
+  admins: list('WRONGTURN_ADMINS'),
+  domains: list('WRONGTURN_DOMAINS'),
+}).catch((error: Error) => {
   console.error('Could not prepare the database:', error.message || error);
   process.exit(1);
 });
 // Every address by default, because in a container nothing else can be reached.
 server.listen(port, process.env.HOST || undefined, () => console.log(`wrongturn is listening on port ${port}`));
+
+async function deleteOld(days: number): Promise<void> {
+  try {
+    const deleted = await new Store(db).deleteOlderThan(days);
+    if (deleted > 0) console.log(`Deleted ${deleted} runs older than ${days} days`);
+  } catch (error) {
+    console.error('Could not delete old runs:', error instanceof Error ? error.message : error);
+  }
+}
+if (keepDays !== undefined) {
+  void deleteOld(keepDays);
+  setInterval(() => void deleteOld(keepDays), CLEANING_MS).unref();
+}
 
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
   process.once(signal, () => {

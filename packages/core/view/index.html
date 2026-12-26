@@ -65,6 +65,20 @@ input[type=checkbox] { width: 1.1rem; height: 1.1rem; accent-color: var(--wrong)
 .path li:last-child::after { display: none; }
 .path li.off::before { border-color: var(--wrong); background: var(--wrong); }
 .path li.off::after { background: var(--wrong); }
+/* A graph node is a place the agent passed, not a call it made. */
+.path li.node::before { border-radius: 2px; width: .5rem; height: .5rem; left: .35rem; top: .55rem; }
+.path li.node summary .name { font-weight: 400; color: var(--soft); }
+select { font: inherit; font-size: .9375rem; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: .4rem .5rem; max-width: 16rem; }
+.trend { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 1rem 2rem; margin: 1rem 0 2rem; }
+.trend figure { margin: 0; min-width: 0; }
+.trend figcaption { display: flex; justify-content: space-between; gap: 1rem; font-size: .875rem; }
+.trend figcaption .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.trend svg { display: block; width: 100%; height: 3.5rem; overflow: visible; }
+.trend .base { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.trend .line { fill: none; stroke: var(--soft); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.trend .dot { stroke: var(--ink); stroke-width: 7; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.trend a:hover .dot, .trend a:focus .dot { stroke: var(--wrong); stroke-width: 11; }
+.trend .hit { fill: transparent; }
 .turn { color: var(--wrong); font-weight: 700; font-size: .875rem; display: block; }
 summary { cursor: pointer; }
 summary .name { font-family: var(--mono); font-size: .9rem; font-weight: 600; overflow-wrap: anywhere; }
@@ -94,6 +108,14 @@ function h(tag, props, ...children) {
   return element;
 }
 
+const SVG = 'http://www.w3.org/2000/svg';
+function svg(tag, props, ...children) {
+  const element = document.createElementNS(SVG, tag);
+  for (const [key, value] of Object.entries(props)) element.setAttribute(key, value);
+  element.append(...children.flat(Infinity).filter(Boolean));
+  return element;
+}
+
 const percent = (share) => `${Number((share * 100).toFixed(1))}%`;
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 const seconds = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
@@ -107,7 +129,11 @@ const { project } = document.documentElement.dataset;
 
 async function get(path) {
   const response = await fetch(path);
-  if (response.status === 401) location.assign(`/login?next=${encodeURIComponent(location.pathname)}${location.hash}`);
+  if (response.status === 401) {
+    // A company's sign-in page drops what is after the `#`.
+    sessionStorage.setItem('back', location.hash);
+    location.assign(`/login?next=${encodeURIComponent(location.pathname)}${location.hash}`);
+  }
   const body = await response.json();
   if (!response.ok) throw new Error(response.status === 404 ? 'That run is not here any more.' : body.error);
   return body;
@@ -140,6 +166,13 @@ function source({ git }) {
   return `${git.branch ?? 'no branch'} ${git.commit.slice(0, 7)}${git.dirty ? ' + changes' : ''}`;
 }
 
+/** Where CI made it. The address comes with the run, so only a web address becomes a link. */
+function origin({ pr, job }) {
+  if (!pr && !job) return null;
+  const label = pr ? `PR #${pr}` : 'CI job';
+  return /^https:\/\//.test(job ?? '') ? h('a', { href: job, rel: 'noreferrer' }, label) : label;
+}
+
 const author = ({ by, ci }) => [by, ci && 'CI'].filter(Boolean).join(', in ');
 
 /* The path. */
@@ -162,16 +195,17 @@ function path(run, guide, guideName) {
   const calls = callsOf(run);
   const turn = turnAt(run, guide);
   const next = guide && callsOf(guide)[turn]?.name;
-  const note = () => h('span', { class: 'turn' }, `Leaves the path of ${guideName}, which ${next ? `called ${next}` : 'made no more calls'}`);
+  const note = () => h('span', { class: 'turn' }, `Leaves the path of ${guideName}, which ${next ? `went to ${next}` : 'stopped here'}`);
 
   const stops = calls.map((call, index) =>
-    h('li', { class: turn !== -1 && index >= turn ? 'off' : undefined },
+    h('li', { class: [turn !== -1 && index >= turn && 'off', call.kind === 'node' && 'node'].filter(Boolean).join(' ') || undefined },
       index === turn && note(),
       h('details', null,
         h('summary', null,
           h('span', { class: call.error ? 'name wrong' : 'name' }, call.name),
           h('span', { class: 'meta' }, [
-            call.step !== undefined && `step ${call.step}`,
+            call.kind === 'node' && 'node',
+            call.step !== undefined && call.kind !== 'node' && `step ${call.step}`,
             call.durationMs > 0 && seconds(call.durationMs),
             call.error !== undefined && 'failed',
           ].filter(Boolean).join(', '))),
@@ -220,6 +254,45 @@ const question = (result) => h('div', { class: 'pair' },
 /* The pages. */
 
 const chosen = new Set();
+/** What the list shows. Kept while you read a run and come back. */
+const filters = { eval: '', branch: '', by: '' };
+const TREND_RUNS = 30;
+
+/** Each score of one eval over time, on one model: another model's scores would look like a change of the code. */
+function trend(runs, name) {
+  const points = runs
+    .filter(({ args }) => !(args ?? []).some((arg) => /^--(case|model)\b/.test(arg)))
+    .map((run) => ({ run, one: run.evals.find((one) => one.name === name) }))
+    .filter(({ one }) => one);
+  const model = points[0]?.one.model;
+  const same = points.filter(({ one }) => one.model === model).slice(0, TREND_RUNS).reverse();
+  if (same.length < 3) return null;
+
+  const scorers = same.at(-1).one.summary.scorers;
+  return [
+    h('h2', null, `${name}, over the last ${same.length} full runs`),
+    h('p', { class: 'soft' }, `On ${model}. The upper line is 100%, the lower one 0%.`),
+    h('div', { class: 'trend' }, scorers.map((scorer) => {
+      const seen = same.flatMap(({ run, one }, index) => {
+        const found = one.summary.scorers.find((each) => each.name === scorer.name);
+        return found ? [{ run, mean: found.mean, x: (index / (same.length - 1)) * 100, y: 38 - found.mean * 36 }] : [];
+      });
+      const width = 100 / (same.length - 1);
+      return h('figure', null,
+        h('figcaption', null, h('span', { class: 'mono', title: scorer.name }, scorer.name, scorer.kind === 'judge' && ' (judge)'), h('b', null, percent(scorer.mean))),
+        svg('svg', { viewBox: '0 0 100 40', preserveAspectRatio: 'none', role: 'group', 'aria-label': `${scorer.name} over time` },
+          [2, 38].map((y) => svg('line', { class: 'base', x1: 0, x2: 100, y1: y, y2: y })),
+          svg('polyline', { class: 'line', points: seen.map(({ x, y }) => `${x},${y}`).join(' ') }),
+          seen.map(({ run, mean, x, y }) => {
+            const label = [percent(mean), when(run), source(run), author(run)].filter(Boolean).join(', ');
+            return svg('a', { href: link('run', run.id), 'aria-label': label }, svg('title', {}, label),
+              svg('rect', { class: 'hit', x: x - width / 2, y: 0, width, height: 40 }),
+              // A line without length, so that its round ends stay round when the picture is stretched.
+              svg('line', { class: 'dot', x1: x, x2: x, y1: y, y2: y }));
+          })));
+    })),
+  ];
+}
 
 async function runsPage() {
   const { runs, unreadable, more } = await get('api/runs');
@@ -238,30 +311,61 @@ async function runsPage() {
   const hint = h('span', { class: 'soft' });
   const update = () => {
     compare.disabled = chosen.size !== 2;
-    hint.textContent = chosen.size === 2 ? '' : 'Choose two runs to compare.';
+    hint.textContent = chosen.size === 2 ? '' : `Choose two runs to compare.${chosen.size > 0 ? ` ${chosen.size} chosen.` : ''}`;
   };
   update();
+
+  const values = {
+    eval: (run) => run.evals.map(({ name }) => name),
+    branch: (run) => [run.git?.branch].filter(Boolean),
+    by: (run) => [run.by].filter(Boolean),
+  };
+  const labels = { eval: 'Eval', branch: 'Branch', by: 'By' };
+  const list = h('div');
+
+  const row = (run) => h('tr', { class: 'go' },
+    h('td', null, h('input', { type: 'checkbox', 'aria-label': `Compare the run of ${when(run)}`, checked: chosen.has(run.id), onchange(event) {
+      if (event.target.checked) chosen.add(run.id); else chosen.delete(run.id);
+      update();
+    } })),
+    h('td', null, h('a', { href: link('run', run.id) }, when(run))),
+    h('td', null, run.evals.map(({ name }) => h('div', null, name))),
+    h('td', { class: 'num' }, run.evals.map(({ failedCases, cases }) => h('div', { class: failedCases ? 'wrong' : 'soft' }, `${failedCases} of ${cases}`))),
+    h('td', { class: 'wide' }, run.evals.map(({ model }) => h('div', null, model))),
+    h('td', { class: 'wide' }, author(run)),
+    h('td', { class: 'wide' }, h('span', { class: 'mono' }, source(run)), origin(run) && [' ', origin(run)],
+      // Anything but the whole eval as production runs it is easy to misread.
+      (run.args ?? []).some((arg) => /^--case\b/.test(arg)) && h('div', { class: 'soft' }, 'some cases only')));
+
+  function draw() {
+    const shown = runs.filter((run) => Object.entries(filters).every(([field, wanted]) => !wanted || values[field](run).includes(wanted)));
+    const names = [...new Set(shown.flatMap(values.eval))];
+    const one = filters.eval || (names.length === 1 ? names[0] : '');
+    list.replaceChildren(...[
+      one ? trend(shown, one) : names.length > 1 && runs.length > 2 && h('p', { class: 'soft' }, 'Choose an eval to see its scores over time.'),
+      shown.length === 0
+        ? h('p', null, 'No run matches.')
+        : h('div', { class: 'scroll' }, h('table', null,
+          h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Started'), h('th', null, 'Eval'), h('th', { class: 'num' }, 'Cases failing'), h('th', { class: 'wide' }, 'Model'), h('th', { class: 'wide' }, 'By'), h('th', { class: 'wide' }, 'Code'))),
+          h('tbody', null, shown.map(row)))),
+    ].flat(Infinity).filter(Boolean));
+  }
+
+  const selects = Object.entries(labels).map(([field, label]) => {
+    const options = [...new Set(runs.flatMap(values[field]))].sort();
+    if (!options.includes(filters[field])) filters[field] = '';
+    if (options.length < 2) return null;
+    return h('label', null, h('span', { class: 'soft' }, `${label} `), h('select', { onchange(event) { filters[field] = event.target.value; draw(); } },
+      h('option', { value: '' }, 'all'), options.map((value) => h('option', { value, selected: value === filters[field] }, value))));
+  });
+  draw();
 
   return {
     crumbs: [],
     body: [
       h('h1', null, 'Runs'),
-      h('div', { class: 'bar' }, compare, hint),
-      h('div', { class: 'scroll' }, h('table', null,
-        h('thead', null, h('tr', null, h('th', null, ''), h('th', null, 'Started'), h('th', null, 'Eval'), h('th', { class: 'num' }, 'Cases failing'), h('th', { class: 'wide' }, 'Model'), h('th', { class: 'wide' }, 'By'), h('th', { class: 'wide' }, 'Code'), h('th', { class: 'wide' }, 'Flags'))),
-        h('tbody', null, runs.map((run) => h('tr', { class: 'go' },
-          h('td', null, h('input', { type: 'checkbox', 'aria-label': `Compare the run of ${when(run)}`, checked: chosen.has(run.id), onchange(event) {
-            if (event.target.checked) chosen.add(run.id); else chosen.delete(run.id);
-            update();
-          } })),
-          h('td', null, h('a', { href: link('run', run.id) }, when(run))),
-          h('td', null, run.evals.map(({ name }) => h('div', null, name))),
-          h('td', { class: 'num' }, run.evals.map(({ failedCases, cases }) => h('div', { class: failedCases ? 'wrong' : 'soft' }, `${failedCases} of ${cases}`))),
-          h('td', { class: 'wide' }, run.evals.map(({ model }) => h('div', null, model))),
-          h('td', { class: 'wide' }, author(run)),
-          h('td', { class: 'wide mono' }, source(run)),
-          h('td', { class: 'wide mono' }, (run.args ?? []).join(' ')))))))
-      ,
+      h('div', { class: 'bar' }, selects, compare, hint),
+      list,
       more && h('p', { class: 'soft' }, `These are the latest ${runs.length} runs. Older ones are kept, and their links still work.`),
       unreadable.length > 0 && h('p', { class: 'soft' }, `Could not read ${unreadable.join(', ')}.`),
     ],
@@ -291,7 +395,7 @@ async function runPage(id) {
     crumbs: [[when(run)]],
     body: [
       h('h1', null, when(run)),
-      h('p', { class: 'mono soft' }, runHeading(run)),
+      h('p', { class: 'mono soft' }, runHeading(run), origin(run) && [' ', origin(run)]),
       run.results.map((result, index) => {
         const { summary } = run.evals[index];
         const cases = [...result.cases].sort((a, b) => severity(a) - severity(b));
@@ -363,12 +467,14 @@ async function comparePage(beforeId, afterId) {
       h('h1', null, 'What changed'),
       h('div', { class: 'scroll' }, h('table', { style: 'width:auto' }, h('tbody', null, row('Before', before), row('After', after)))),
       comparisons.length === 0 && h('p', null, 'These runs have no eval in common.'),
-      comparisons.map(({ name, changes, before: was, after: is, newlyFailing, recovered, unscored, added, removed }) => {
+      comparisons.map(({ name, moves, models: changed, canTell, changes, before: was, after: is, newlyFailing, recovered, unscored, added, removed }) => {
         const to = (caseId) => h('a', { href: link('compare', beforeId, afterId, name, caseId) }, caseId);
         const byCase = Map.groupBy ? Map.groupBy(changes, ({ caseId }) => caseId) : changes.reduce((map, change) => map.set(change.caseId, [...(map.get(change.caseId) ?? []), change]), new Map());
         const lists = [['Now fail to run', newlyFailing], ['Run again', recovered], ['No longer scored', unscored.map(({ caseId, scorer }) => `${caseId} / ${scorer}`)], ['New cases', added], ['Cases not run', removed]];
         return [
           h('h2', null, name),
+          changed && h('p', { class: 'wrong' }, `The runs used different models, ${changed.before} and ${changed.after}, so this is not only about the code.`),
+          !canTell && h('p', { class: 'soft' }, 'There are too few repeats to tell a drop from chance. Run both with --runs 5.'),
           byCase.size === 0
             ? h('p', null, 'No score moved.')
             : h('div', { class: 'scroll' }, h('table', null,
@@ -380,11 +486,12 @@ async function comparePage(beforeId, afterId) {
           h('div', { class: 'scroll' }, h('table', { style: 'width:auto' }, h('tbody', null,
             is.scorers.map((scorer) => {
               const earlier = was.scorers.find((one) => one.name === scorer.name);
-              return h('tr', null, h('td', { class: 'mono' }, scorer.name), h('td', { class: 'num' }, earlier ? arrow(earlier.mean, scorer.mean) : `new, ${percent(scorer.mean)}`));
+              return h('tr', null, h('td', { class: 'mono' }, scorer.name), h('td', { class: 'num' }, earlier ? arrow(earlier.mean, scorer.mean) : `new, ${percent(scorer.mean)}`),
+                h('td', { class: 'soft' }, moves.some((move) => move.scorer === scorer.name && !move.real && move.before !== move.after) && 'could be chance'));
             }),
             [['Steps', 'steps', (value) => value.toFixed(1)], ['Input tokens', 'inputTokens', thousands], ['Output tokens', 'outputTokens', thousands]]
               .filter(([, field]) => was.mean[field] !== undefined && is.mean[field] !== undefined)
-              .map(([label, field, format]) => h('tr', null, h('td', null, `${label} a run`), h('td', { class: 'num' }, `${format(was.mean[field])} → ${format(is.mean[field])}`)))))),
+              .map(([label, field, format]) => h('tr', null, h('td', null, `${label} a run`), h('td', { class: 'num' }, `${format(was.mean[field])} → ${format(is.mean[field])}`), h('td')))))),
         ];
       }),
     ],
@@ -439,6 +546,10 @@ async function render() {
 addEventListener('hashchange', async () => { await render(); scrollTo(0, 0); document.getElementById('main').focus({ preventScroll: true }); });
 // Picks up a run that finished meanwhile. Only on the list, where nothing is open to lose.
 addEventListener('focus', () => { if (/^#?\/?$/.test(location.hash)) render(); });
+// Only this page was asked for before the sign-in, so the server let us in now.
+const back = project && sessionStorage.getItem('back');
+if (back && !location.hash) history.replaceState(null, '', back);
+sessionStorage.removeItem('back');
 render();
 </script>
 </body>

@@ -1,4 +1,4 @@
-import type { AgentTrace, RunTrace, TokenUsage } from './types.js';
+import type { AgentTrace, PathStop, RunTrace, TokenUsage } from './types.js';
 
 export function isAgentTrace(value: unknown): value is AgentTrace {
   return (
@@ -11,6 +11,15 @@ export function isAgentTrace(value: unknown): value is AgentTrace {
   );
 }
 
+/** Tool calls in order, with each graph node in front of the calls made after it started. */
+function pathOf({ toolCalls, nodes = [] }: AgentTrace): PathStop[] {
+  const nodesAt = (index: number) =>
+    nodes
+      .filter(({ afterCalls }) => afterCalls === index)
+      .map(({ afterCalls: _place, ...node }): PathStop => ({ ...node, kind: 'node' }));
+  return [...toolCalls.flatMap((call, index) => [...nodesAt(index), call]), ...nodesAt(toolCalls.length)];
+}
+
 /** One or more agent loops as one run: steps and tokens summed, calls in order. */
 export function traceOf(...traces: AgentTrace[]): RunTrace {
   const usages = traces.flatMap((trace) => trace.usage ?? []);
@@ -19,15 +28,15 @@ export function traceOf(...traces: AgentTrace[]): RunTrace {
 
   // Numbered on from the loops before, so that steps do not repeat.
   let stepsBefore = 0;
-  const calls = traces.flatMap(({ toolCalls, steps }) => {
+  const calls = traces.flatMap((trace) => {
     const offset = stepsBefore;
-    stepsBefore += steps;
-    return toolCalls.map((call) => ({ ...call, step: call.step + offset }));
+    stepsBefore += trace.steps;
+    return pathOf(trace).map((stop) => ({ ...stop, step: stop.step + offset }));
   });
 
   const run: RunTrace = {
     steps: stepsBefore,
-    tools: calls.map((call) => call.name),
+    tools: traces.flatMap((trace) => trace.toolCalls.map((call) => call.name)),
     calls,
     modelId: traces.find((trace) => trace.modelId)?.modelId,
   };

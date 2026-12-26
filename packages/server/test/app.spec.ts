@@ -1,22 +1,23 @@
 /** The whole server over an in-process Postgres, with runs sent by the CLI's own code. */
-import type { Server } from 'node:http';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { SavedRun } from 'wrongturn/viewer';
 
-import { sendRun } from '../../core/src/send.js';
-import { createApp } from '../src/app.js';
-import { type Database, migrate } from '../src/db.js';
+import { fetchBaseline, sendRun } from '../../core/src/send.js';
+import { type AppOptions, createApp } from '../src/app.js';
+import { type Database, migrate, Store } from '../src/db.js';
 
 const PASSWORD = 'correct horse battery';
 let server: Server;
 let db: Database;
 let origin: string;
 
-async function start(password = PASSWORD): Promise<[Server, string]> {
-  const started = await createApp({ db, password });
+async function start(password: string | undefined = PASSWORD, options: Partial<AppOptions> = {}): Promise<[Server, string]> {
+  const started = await createApp({ db, password, ...options });
   await new Promise<void>((resolve) => started.listen(0, '127.0.0.1', resolve));
   return [started, `http://127.0.0.1:${(started.address() as AddressInfo).port}`];
 }
@@ -82,7 +83,9 @@ it('takes runs from the CLI and shows them to someone signed in', async () => {
   const { key, session } = await projectWithKey('support');
   // jsonb would refuse the first character.
   const odd = '\u0000 </script> ünï';
-  expect(await sendRun({ url: origin, key }, JSON.stringify(runNamed('run-1', 1, odd)))).toBe(`${origin}/p/support/#/run/run-1`);
+  expect(await sendRun({ url: origin, key }, JSON.stringify(runNamed('run-1', 1, odd)))).toBe(`${origin}/p/support/run/run-1`);
+  const shared = await fetch(`${origin}/p/support/run/run-1`, { headers: session, redirect: 'manual' });
+  expect(shared.headers.get('location')).toBe('/p/support/#/run/run-1');
   await sendRun({ url: origin, key }, JSON.stringify(runNamed('run-2', 1)));
   await sendRun({ url: origin, key }, JSON.stringify(runNamed('run-2', 0)));
 
@@ -167,4 +170,114 @@ it('escapes names, and can migrate a database that is up to date', async () => {
   expect(page).not.toContain('<img');
   await migrate(db);
   expect(await (await fetch(`${origin}/healthz`)).json()).toEqual({ ok: true });
+});
+
+it('hands a baseline to a key that may read, and only the newest that covers the evals', async () => {
+  const { key, session } = await projectWithKey('baseline');
+  const readable = (await (await post('/p/baseline/keys', { name: 'CI', read: 'on' }, session)).text()).match(/WRONGTURN_API_KEY=(\S+?)</)![1]!;
+  const on = (branch: string, run: SavedRun): SavedRun => ({ ...run, git: { branch, commit: 'abc', dirty: false } });
+  for (const run of [
+    on('main', runNamed('run-1', 1)),
+    on('main', { ...runNamed('run-2', 1), args: ['--case', 'refund'] }),
+    on('feature', runNamed('run-3', 1)),
+  ]) {
+    await sendRun({ url: origin, key }, JSON.stringify(run));
+  }
+  const want = { branch: 'main', evals: ['shop'], model: 'production' };
+  expect(await fetchBaseline({ url: origin, key: readable }, want)).toMatchObject({ id: 'run-1' });
+  await expect(fetchBaseline({ url: origin, key }, want)).rejects.toThrow('can only send');
+  await expect(fetchBaseline({ url: origin, key: readable }, { ...want, model: 'other' })).rejects.toThrow('no run of shop on branch main');
+});
+
+it('deletes one run, and runs that are too old', async () => {
+  const { key, session } = await projectWithKey('tidy');
+  for (const id of ['run-1', 'run-2']) await sendRun({ url: origin, key }, JSON.stringify(runNamed(id, 1)));
+  await sendRun({ url: origin, key }, JSON.stringify({ ...runNamed('run-3', 1), startedAt: new Date().toISOString() }));
+  await post('/p/tidy/runs/delete', { id: 'run-1' }, session);
+  const ids = async () => {
+    const body = await (await fetch(`${origin}/p/tidy/api/runs`, { headers: session })).json();
+    return (body as { runs: { id: string }[] }).runs.map(({ id }) => id);
+  };
+  expect(await ids()).toEqual(['run-3', 'run-2']);
+  await new Store(db).deleteOlderThan(30);
+  expect(await ids()).toEqual(['run-3']);
+});
+
+/** A provider that signs in whoever `email` says, as a real one would after its own login page. */
+async function provider() {
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const state = { email: '', verified: true, nonce: '', wrongNonce: false };
+  const idp = createServer((request, response) => {
+    const issuer = `http://${request.headers.host}`;
+    const json = (body: unknown) => response.setHeader('content-type', 'application/json').end(JSON.stringify(body));
+    if (request.url!.startsWith('/.well-known')) {
+      return json({ issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks`, response_types_supported: ['code'], id_token_signing_alg_values_supported: ['RS256'], subject_types_supported: ['public'] });
+    }
+    if (request.url === '/jwks') return json({ keys: [{ ...publicKey.export({ format: 'jwk' }), kid: 'k', alg: 'RS256', use: 'sig' }] });
+    const now = Math.floor(Date.now() / 1000);
+    const claims = { iss: issuer, aud: 'client', sub: 'x', iat: now, exp: now + 60, nonce: state.wrongNonce ? 'other' : state.nonce, email: state.email, email_verified: state.verified };
+    const body = [{ alg: 'RS256', kid: 'k' }, claims].map((part) => Buffer.from(JSON.stringify(part)).toString('base64url')).join('.');
+    json({ access_token: 'a', token_type: 'bearer', id_token: `${body}.${sign('sha256', Buffer.from(body), privateKey).toString('base64url')}` });
+  });
+  await new Promise<void>((resolve) => idp.listen(0, '127.0.0.1', resolve));
+  return { idp, state, issuer: `http://127.0.0.1:${(idp.address() as AddressInfo).port}` };
+}
+
+it('signs people in with a company account, and shows each only their projects', async () => {
+  const { idp, state, issuer } = await provider();
+  const sso = { issuer, clientId: 'client', clientSecret: 'secret', publicUrl: 'http://evals.test', insecure: true };
+  const [app, url] = await start(undefined, { sso, admins: ['boss@acme.com'], domains: ['acme.com'], password: undefined });
+
+  async function comeBack(email: string, next = ''): Promise<Response> {
+    state.email = email;
+    const begun = await fetch(`${url}/login/sso?next=${encodeURIComponent(next)}`, { redirect: 'manual' });
+    const asked = new URL(begun.headers.get('location')!);
+    expect(asked.searchParams.get('redirect_uri')).toBe('http://evals.test/login/callback');
+    state.nonce = asked.searchParams.get('nonce')!;
+    return fetch(`${url}/login/callback?code=c&state=${asked.searchParams.get('state')}`, {
+      redirect: 'manual',
+      headers: { cookie: begun.headers.get('set-cookie')!.split(';')[0]! },
+    });
+  }
+  const sessionOf = async (email: string) => {
+    const cookies = (await comeBack(email)).headers.getSetCookie();
+    return { cookie: cookies.find((one) => one.startsWith('wrongturn_session='))!.split(';')[0]! };
+  };
+  const send = (path: string, form: Record<string, string>, headers: Record<string, string>) =>
+    fetch(url + path, { method: 'POST', body: new URLSearchParams(form), headers: { origin: url, ...headers }, redirect: 'manual' });
+  const statusOf = async (path: string, headers: Record<string, string>) => (await fetch(url + path, { headers, redirect: 'manual' })).status;
+
+  const maya = await sessionOf('Maya@acme.com');
+  expect((await send('/projects', { name: 'mayas' }, maya)).status).toBe(303);
+  const theo = await sessionOf('theo@acme.com');
+  expect(await statusOf('/p/mayas/', theo)).toBe(404);
+  expect(await statusOf('/p/mayas/api/runs', theo)).toBe(404);
+  expect(await statusOf('/activity', theo)).toBe(404);
+
+  await send('/p/mayas/members', { email: 'theo@acme.com' }, maya);
+  expect(await statusOf('/p/mayas/', theo)).toBe(200);
+  expect(await statusOf('/p/mayas/settings', theo)).toBe(403);
+  expect((await send('/p/mayas/keys', { name: 'x' }, theo)).status).toBe(403);
+  await send('/p/mayas/members/remove', { email: 'theo@acme.com' }, maya);
+  expect(await statusOf('/p/mayas/', theo)).toBe(404);
+
+  const boss = await sessionOf('boss@acme.com');
+  expect(await statusOf('/p/mayas/settings', boss)).toBe(200);
+  const activity = await (await fetch(`${url}/activity`, { headers: boss })).text();
+  expect(activity).toContain('let theo@acme.com view');
+
+  expect((await comeBack('eve@evil.example')).status).toBe(403);
+  await send('/p/mayas/members', { email: '@partner.example' }, maya);
+  expect((await comeBack('ana@partner.example', '/p/mayas/run/run-1')).headers.get('location')).toBe('/p/mayas/run/run-1');
+  expect((await send('/projects', { name: 'anas' }, await sessionOf('ana@partner.example'))).status).toBe(403);
+
+  state.verified = false;
+  expect((await comeBack('boss@acme.com')).status).toBe(401);
+  state.verified = true;
+  state.wrongNonce = true;
+  expect((await comeBack('boss@acme.com')).status).toBe(401);
+  expect(await statusOf('/login/callback?code=c&state=s', {})).toBe(400);
+  expect((await send('/login', { password: '' }, {})).status).toBe(401);
+  app.close();
+  idp.close();
 });

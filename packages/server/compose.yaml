@@ -17,6 +17,14 @@ services:
       - '127.0.0.1:4747:4747'
     environment:
       WRONGTURN_PASSWORD: ${WRONGTURN_PASSWORD:?set it in .env}
+      # All optional. See "Signing in with company accounts" and "Look after it".
+      OIDC_ISSUER:
+      OIDC_CLIENT_ID:
+      OIDC_CLIENT_SECRET:
+      PUBLIC_URL:
+      WRONGTURN_ADMINS:
+      WRONGTURN_DOMAINS:
+      KEEP_RUNS_DAYS:
       DATABASE_URL: postgres://wrongturn:${POSTGRES_PASSWORD:?set it in .env}@db:5432/wrongturn
 
   db:

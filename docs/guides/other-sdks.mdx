@@ -3,7 +3,39 @@ title: Other SDKs and languages
 description: The runner needs an object in the shape of a trace. Where it came from does not matter.
 ---
 
-Only `wrongturn/ai-sdk` knows about the Vercel AI SDK, and only it needs `ai` and `zod` installed. The runner and the scorers read `AgentTrace`, which is a plain object, so any loop you can observe will do.
+`wrongturn/ai-sdk` knows about the Vercel AI SDK, and only it needs `ai` and `zod` installed. The runner and the scorers read `AgentTrace`, which is a plain object, so any loop you can observe will do.
+
+## LangChain and LangGraph
+
+Works with any runnable of LangChain.js 1 or LangGraph.js 1. It listens through callbacks, so it also records what leaves nothing in the final state: every model call, tool and graph node.
+
+```ts
+import { recordRun } from 'wrongturn/langchain';
+
+async task(input, { modelId }) {
+  const graph = buildGraph({ model: chatModel(modelId ?? PRODUCTION_MODEL), ...standIns });
+  return recordRun((config) => graph.invoke({ messages: [input] }, config), { timeout: 60_000 });
+}
+```
+
+Merge `config` into yours if you pass one: `{ ...config, configurable: { thread_id: 'eval' } }`. For a stream, return a promise that ends when the stream does. The result is an `AgentTrace`, and:
+
+- `result` is what `invoke` returned. For your own checks, such as `result.structuredResponse`.
+- `nodes` are the graph nodes it passed, in order, with their output. They are on the path that a failed run prints, and in `wrongturn view`.
+- A timeout and LangGraph's step limit end the trace early, and `finished` fails. Neither stops the eval.
+
+The judge can be a chat model you already have:
+
+```ts
+import { defineConfig } from 'wrongturn';
+import { createJudge } from 'wrongturn/langchain';
+
+export default defineConfig({
+  judge: (modelId = 'gpt-5.4') => createJudge({ modelId, model: new ChatOpenAI({ model: modelId }) }),
+});
+```
+
+## Your own loop
 
 Here is one around a hand-written loop, where `callModel` is your provider's client:
 

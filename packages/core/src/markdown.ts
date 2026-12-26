@@ -1,0 +1,107 @@
+/** The report for a pull request: what got worse first, and why. */
+import type { Comparison } from './compare.js';
+import { percent, summarise, modelOf } from './summary.js';
+import type { CaseResult, EvalResult } from './types.js';
+
+const MOST_ITEMS = 20;
+const LONGEST_REASON = 300;
+
+export interface ReportedEval {
+  result: EvalResult;
+  comparison?: Comparison;
+}
+
+export interface Report {
+  evals: ReportedEval[];
+  /** Why the gate failed. Undefined when nothing was gated. */
+  failures?: string[];
+  /** What it was compared with, in words. */
+  baseline?: string;
+  /** Where to see the run. */
+  link?: string;
+}
+
+/**
+ * Reasons quote what customers and models wrote. In code, a mention notifies
+ * nobody and a link or a picture stays text.
+ */
+function quoted(text: string): string {
+  const line = text.replace(/\s+/g, ' ').replaceAll('`', "'").trim();
+  return `\`${line.length > LONGEST_REASON ? `${line.slice(0, LONGEST_REASON)}…` : line || ' '}\``;
+}
+
+function plain(text: string): string {
+  return text.replace(/\s+/g, ' ').replace(/[\\`*_[\]<>|@#]/g, (character) => `\\${character}`);
+}
+
+function capped(items: string[]): string[] {
+  if (items.length <= MOST_ITEMS) return items;
+  return [...items.slice(0, MOST_ITEMS), `- and ${items.length - MOST_ITEMS} more`];
+}
+
+/** `2 of 5`, and the first reason why. */
+function whyLow(result: CaseResult, scorer: string): string {
+  const scores = result.runs.flatMap((run) => run.scores.filter(({ name }) => name === scorer));
+  const low = scores.filter(({ score }) => score < 1);
+  return low[0] ? `${low.length} of ${scores.length} fell short. ${quoted(low[0].reason)}` : '';
+}
+
+function comparedLines({ result, comparison }: Required<ReportedEval>): string[] {
+  const caseOf = new Map(result.cases.map((one) => [one.id, one]));
+  const real = new Set(comparison.moves.filter((move) => move.real && move.after < move.before).map(({ scorer }) => scorer));
+  const drops = comparison.changes.filter(({ after, before }) => after < before);
+  const line = ({ caseId, scorer, kind, before, after }: (typeof drops)[number]) =>
+    `- **${plain(caseId)}** / ${plain(scorer)}${kind === 'judge' ? ' (judge)' : ''}: ${percent(before)} → ${percent(after)}. ${whyLow(caseOf.get(caseId)!, scorer)}`;
+
+  const worse = drops.filter(({ scorer }) => real.has(scorer)).map(line);
+  const maybe = drops.filter(({ scorer }) => !real.has(scorer)).map(line);
+  const better = comparison.moves.filter((move) => move.real && move.after > move.before);
+  const lines: string[] = [];
+
+  if (comparison.newlyFailing.length > 0) lines.push(`**No longer run:** ${comparison.newlyFailing.map(plain).join(', ')}`, '');
+  if (worse.length > 0) lines.push('**Got worse**', '', ...capped(worse), '');
+  if (better.length > 0) {
+    lines.push('**Got better**', '', ...better.map(({ scorer, before, after }) => `- ${plain(scorer)}: ${percent(before)} → ${percent(after)}`), '');
+  }
+  if (lines.length === 0) lines.push('Nothing moved by more than chance explains.', '');
+  if (maybe.length > 0) {
+    lines.push(`<details><summary>${maybe.length} smaller drops that could be chance</summary>`, '', ...capped(maybe), '', '</details>', '');
+  }
+
+  const rows = comparison.moves.map(
+    ({ scorer, kind, before, after, real: certain }) =>
+      `| ${plain(scorer)}${kind === 'judge' ? ' (judge)' : ''} | ${percent(before)} | ${percent(after)} | ${before === after ? '' : certain ? (after < before ? 'worse' : 'better') : 'could be chance'} |`
+  );
+  lines.push('<details><summary>All scores</summary>', '', '| | Before | Now | |', '|---|---:|---:|---|', ...rows, '', '</details>', '');
+  return lines;
+}
+
+function firstRunLines({ result }: ReportedEval): string[] {
+  const { scorers, errors } = summarise(result.cases);
+  const low = result.cases.flatMap((one) => {
+    const names = new Set(one.runs.flatMap((run) => run.scores.filter(({ score }) => score < 1).map(({ name }) => name)));
+    return [...names].map((name) => `- **${plain(one.id)}** / ${plain(name)}: ${whyLow(one, name)}`);
+  });
+  return [
+    ...(errors.length > 0 ? ['**Did not run**', '', ...capped(errors.map(({ caseId, error }) => `- **${plain(caseId)}**: ${quoted(error)}`)), ''] : []),
+    ...(low.length > 0 ? ['**Fell short**', '', ...capped(low), ''] : ['Every score was full.', '']),
+    '<details><summary>All scores</summary>', '', '| | Score |', '|---|---:|',
+    ...scorers.map(({ name, kind, mean }) => `| ${plain(name)}${kind === 'judge' ? ' (judge)' : ''} | ${percent(mean)} |`),
+    '', '</details>', '',
+  ];
+}
+
+export function markdownReport({ evals, failures, baseline, link }: Report): string {
+  const verdict = failures === undefined ? '' : failures.length > 0 ? ': failed' : ': passed';
+  const lines = [`### Evals${verdict}`, ''];
+  if (failures && failures.length > 0) lines.push(...capped(failures.map((failure) => `- ${quoted(failure)}`)), '');
+  if (baseline) lines.push(`Compared with ${plain(baseline)}.`, '');
+
+  for (const one of evals) {
+    const runs = one.result.cases.reduce((sum, { runs }) => sum + runs.length, 0);
+    lines.push(`#### ${plain(one.result.name)}`, '', `${one.result.cases.length} cases, ${runs} runs, ${plain(modelOf(one.result))}`, '');
+    lines.push(...(one.comparison ? comparedLines({ result: one.result, comparison: one.comparison }) : firstRunLines(one)));
+  }
+  if (link) lines.push(`[See every run and tool call](${link})`, '');
+  return lines.join('\n');
+}

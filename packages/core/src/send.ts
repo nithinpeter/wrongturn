@@ -21,6 +21,23 @@ export function destination(env: NodeJS.ProcessEnv = process.env): Destination |
   return { url: url.replace(/\/+$/, ''), key };
 }
 
+/** The newest run of a branch, for `--compare server:main`. */
+export async function fetchBaseline(
+  { url, key }: Destination,
+  { branch, evals, model }: { branch: string; evals: readonly string[]; model: string }
+): Promise<unknown> {
+  const query = new URLSearchParams({ branch, model });
+  for (const name of evals) query.append('eval', name);
+  const response = await originalFetch(`${url}/api/baseline?${query}`, {
+    headers: { authorization: `Bearer ${key}` },
+    redirect: 'manual',
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  const body = await response.json().catch(() => undefined);
+  if (response.ok) return body;
+  throw new UsageError((body as { error?: string } | undefined)?.error ?? `${url} answered ${response.status}`);
+}
+
 /** Takes a run as JSON and returns the address to see it at. */
 export async function sendRun({ url, key }: Destination, run: string): Promise<string> {
   const response = await originalFetch(`${url}/api/runs`, {

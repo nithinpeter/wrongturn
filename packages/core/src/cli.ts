@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -10,6 +10,7 @@ import { comparisonLines, consoleReporter, reportLines } from './console.js';
 import { type EvalDefinition, firstRepeated } from './define.js';
 import { writeSkillPointers } from './init.js';
 import { findFiles, loadConfig, loadDefinition } from './load.js';
+import { markdownReport, type ReportedEval } from './markdown.js';
 import { messageOf } from './message-of.js';
 import { print, printError } from './originals.js';
 import {
@@ -23,16 +24,17 @@ import {
 import { runEval } from './runner.js';
 import {
   describeRun,
+  isSavedRun,
   lastRun,
   openStore,
-  readRun,
   readSaved,
   saveRun,
+  type SavedRun,
   serialiseRun,
   timestamp,
   writeRun,
 } from './saved-run.js';
-import { destination, sendRun } from './send.js';
+import { type Destination, destination, fetchBaseline, sendRun } from './send.js';
 import { gateFailures } from './summary.js';
 import type { EvalResult } from './types.js';
 import { UsageError } from './usage-error.js';
@@ -50,8 +52,9 @@ const USAGE = `Usage:
     --local                           skip the configured reporters, and do not send the run
     --out <file>                      also save the run to this file
     --no-save                         do not save the run to .wrongturn/runs
-    --compare <file|last>             show what moved since a saved run, or since the last one
-    --max-drop <share>                with --compare: exit 1 when a check's mean fell by more
+    --compare <file>                  show what moved since a saved run. Also: last, or server:<branch>
+    --no-worse                        with --compare: exit 1 when a check fell by more than chance explains
+    --markdown <file>                 write a report for a pull request
     --gate [share]                    exit 1 when a check's mean is below it (default 1)
   wrongturn send <file...>            send saved runs to WRONGTURN_URL
   wrongturn view                      look through the saved runs in a browser
@@ -80,13 +83,25 @@ function gateMinimum(value: string | undefined): number | undefined {
   return minimum;
 }
 
-function allowedDrop(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const share = Number(value);
-  if (value.trim() === '' || !(share >= 0 && share < 1)) {
-    throw new UsageError(`--max-drop needs a share from 0 to below 1, got "${value}"`);
-  }
-  return share;
+/** What `--compare` names: a file, `last`, or `server:<branch>`. */
+async function baselineFor(
+  wanted: string,
+  evals: string[],
+  model: string,
+  server: Destination | undefined
+): Promise<SavedRun> {
+  if (wanted === 'last') return lastRun(evals, model);
+  if (!wanted.startsWith('server:')) return readSaved(wanted);
+  if (!server) throw new UsageError(`--compare ${wanted} needs WRONGTURN_URL and WRONGTURN_API_KEY`);
+  const run = await fetchBaseline(server, { branch: wanted.slice('server:'.length), evals, model });
+  if (!isSavedRun(run)) throw new UsageError('The server sent something that is not a run');
+  return run;
+}
+
+/** `2026-03-20T10-15-00.000Z-a1b2c3 (main 1a2b3c4)` */
+function described({ id, git }: SavedRun, wanted: string): string {
+  const source = git ? ` (${git.branch ?? 'no branch'} ${git.commit.slice(0, 7)})` : '';
+  return `${id ?? wanted}${source}`;
 }
 
 /** A path left over is usually a mistyped flag value, and ignoring it would run less than was asked. */
@@ -121,20 +136,17 @@ async function run(args: string[]): Promise<number> {
       out: { type: 'string' },
       'no-save': { type: 'boolean' },
       compare: { type: 'string' },
-      'max-drop': { type: 'string' },
+      'no-worse': { type: 'boolean' },
+      markdown: { type: 'string' },
       gate: { type: 'string' },
     },
   });
   const path = onlyPath(positionals);
   const runs = positiveInteger('--runs', flags.runs);
   const gate = gateMinimum(flags.gate);
-  const maxDrop = allowedDrop(flags['max-drop']);
-  if (maxDrop !== undefined && !flags.compare) throw new UsageError('--max-drop needs --compare');
-  const baseline = flags.compare === 'last' ? lastRun() : flags.compare;
-  const saved = baseline === undefined ? undefined : readRun(baseline);
-  const drops: string[] = [];
-  let compared = 0;
-  const server = flags.local ? undefined : destination();
+  const noWorse = flags['no-worse'] ?? false;
+  if (noWorse && !flags.compare) throw new UsageError('--no-worse needs --compare');
+  const server = destination();
 
   const config = await loadConfig();
   const evalsDir = config.evalsDir ?? 'evals';
@@ -148,6 +160,15 @@ async function run(args: string[]): Promise<number> {
   }
   const repeated = firstRepeated(specs.map((spec) => spec.name));
   if (repeated !== undefined) throw new UsageError(`Two evals are called "${repeated}"`);
+
+  const saved =
+    flags.compare === undefined
+      ? undefined
+      : await baselineFor(flags.compare, specs.map(({ name }) => name), flags.model ?? 'production', server);
+  const baseline = saved && described(saved, flags.compare!);
+  if (baseline) print(`Comparing with ${baseline}`);
+  const reported: ReportedEval[] = [];
+  const worse: string[] = [];
 
   const judge = flags['no-judge'] ? undefined : config.judge?.(flags['judge-model']);
   const reporters = [consoleReporter()];
@@ -183,25 +204,30 @@ async function run(args: string[]): Promise<number> {
 
     for (const error of result.reporterErrors) printError(`${spec.name}: a reporter failed: ${error}`);
 
-    if (saved) {
-      const before = saved.find((earlier) => earlier.name === result.name);
-      if (!before) {
-        print(`${result.name}: not in ${baseline}`);
-        continue;
-      }
-      const comparison = compareResults(before, result);
-      print(comparisonLines(result.name, comparison).join('\n'));
-      compared += 1;
-      if (maxDrop !== undefined) drops.push(...regressions(result.name, comparison, maxDrop));
+    const before = saved?.results.find((earlier) => earlier.name === result.name);
+    const comparison = before && compareResults(before, result);
+    reported.push({ result, comparison });
+    if (!saved) continue;
+    if (!comparison) {
+      print(`${result.name}: not in ${baseline}`);
+      continue;
+    }
+    print(comparisonLines(result.name, comparison).join('\n'));
+    if (!noWorse) continue;
+    worse.push(...regressions(result.name, comparison));
+    if (!comparison.canTell) {
+      printError(`${result.name}: too few repeats to tell a drop from chance, so --no-worse cannot catch one. Use --runs 5 for both`);
     }
   }
 
   const saves = results.length > 0 ? [kept, flags.out].filter((file) => file !== undefined) : [];
   if (saves.length > 0) print(`Saved to ${saves.join(' and ')}`);
 
-  if (server && results.length > 0) {
+  let link: string | undefined;
+  if (server && !flags.local && results.length > 0) {
     try {
-      print(`Sent to ${await sendRun(server, serialiseRun(info, results))}`);
+      link = await sendRun(server, serialiseRun(info, results));
+      print(`Sent to ${link}`);
     } catch (error) {
       // The model calls are paid for, and the gate must not depend on the server.
       printError(`Could not send the run: ${messageOf(error)}`);
@@ -209,10 +235,19 @@ async function run(args: string[]): Promise<number> {
     }
   }
 
-  if (gate === undefined && maxDrop === undefined) return 0;
+  const gated = gate !== undefined || noWorse;
   const failures = gate === undefined ? [] : gateFailures(results, gate);
-  if (maxDrop !== undefined && compared === 0) failures.push('nothing in common with the saved run');
-  failures.push(...drops);
+  if (noWorse && !reported.some(({ comparison }) => comparison)) failures.push('nothing in common with the saved run');
+  failures.push(...worse);
+
+  if (flags.markdown) {
+    const report = markdownReport({ evals: reported, failures: gated ? failures : undefined, baseline, link });
+    // Other steps of the job write there too.
+    const write = flags.markdown === process.env.GITHUB_STEP_SUMMARY ? appendFileSync : writeFileSync;
+    write(flags.markdown, report);
+  }
+
+  if (!gated) return 0;
   print(failures.length > 0 ? `Gate failed:\n  ${failures.join('\n  ')}` : 'Gate passed.');
   return failures.length > 0 ? 1 : 0;
 }
@@ -285,8 +320,16 @@ async function send(args: string[]): Promise<number> {
   for (const { file, run } of runs) {
     if (!run.id) throw new UsageError(`${file} was saved before runs had an id, so it cannot be sent`);
   }
-  for (const { file, run } of runs) print(`${file}: ${await sendRun(server, JSON.stringify(run))}`);
-  return 0;
+  let failed = 0;
+  for (const { file, run } of runs) {
+    try {
+      print(`${file}: ${await sendRun(server, JSON.stringify(run))}`);
+    } catch (error) {
+      failed += 1;
+      printError(`${file}: ${messageOf(error)}`);
+    }
+  }
+  return failed > 0 ? 1 : 0;
 }
 
 async function view(args: string[]): Promise<never> {

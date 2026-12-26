@@ -32,6 +32,10 @@ export interface RunInfo {
   by?: string;
   /** It ran in CI. */
   ci?: boolean;
+  /** The number of the pull request it ran for. */
+  pr?: number;
+  /** The CI job. */
+  job?: string;
   /** Unset outside a repository. */
   git?: GitState;
 }
@@ -56,6 +60,17 @@ function author(): string | undefined {
 function branchInCi(): string | undefined {
   const { GITHUB_HEAD_REF, GITHUB_REF_NAME, GITHUB_REF_TYPE } = process.env;
   return GITHUB_HEAD_REF || (GITHUB_REF_TYPE === 'branch' ? GITHUB_REF_NAME : undefined);
+}
+
+/** GitHub Actions checks out a merge that is in no history. The pull request says which commit is meant. */
+function githubJob(): Pick<RunInfo, 'pr' | 'job' | 'git'> {
+  const { GITHUB_EVENT_PATH, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
+  const state = gitState();
+  const job = GITHUB_RUN_ID && `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
+  const event = GITHUB_EVENT_PATH && existsSync(GITHUB_EVENT_PATH) ? parseJson(readFileSync(GITHUB_EVENT_PATH, 'utf8')) : undefined;
+  const request = (event as { pull_request?: { number?: number; head?: { sha?: string } } } | undefined)?.pull_request;
+  const commit = request?.head?.sha;
+  return { pr: request?.number, job: job || undefined, git: state && commit ? { ...state, commit } : state };
 }
 
 function gitState(): GitState | undefined {
@@ -85,7 +100,7 @@ export function describeRun(args: string[]): RunInfo {
     args,
     by: author(),
     ci: process.env.CI ? true : undefined,
-    git: gitState(),
+    ...githubJob(),
   };
 }
 
@@ -143,16 +158,23 @@ export function readSaved(file: string): SavedRun {
   return saved;
 }
 
-/** The newest run in the history. */
-export function lastRun(): string {
-  const directory = join(STORE, 'runs');
-  const newest = existsSync(directory)
-    ? readdirSync(directory).filter((name) => name.endsWith('.json')).sort().at(-1)
-    : undefined;
-  if (!newest) throw new UsageError(`No run in ${directory} to compare with`);
-  return join(directory, newest);
+/** Whether a run has all these evals, on this model, over all their cases. */
+export function covers({ args = [], results }: SavedRun, evals: readonly string[], model: string): boolean {
+  return (
+    !args.some((arg) => arg === '--case' || arg.startsWith('--case=')) &&
+    evals.every((name) => results.some((result) => result.name === name && result.model === model))
+  );
 }
 
-export function readRun(file: string): EvalResult[] {
-  return readSaved(file).results;
+/** The newest run in the history of the same evals and model. */
+export function lastRun(evals: readonly string[], model: string): SavedRun {
+  const directory = join(STORE, 'runs');
+  const names = existsSync(directory) ? readdirSync(directory).filter((name) => name.endsWith('.json')) : [];
+  for (const name of names.sort().reverse()) {
+    const run = readSaved(join(directory, name));
+    if (covers(run, evals, model)) return run;
+  }
+  throw new UsageError(`No earlier run of ${evals.join(', ')} with model ${model} in ${directory}. Name a file to compare with another`);
 }
+
+

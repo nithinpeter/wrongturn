@@ -11,26 +11,66 @@
   "homepage": "https://wrongturn.westringia.com",
   "bugs": "https://github.com/nithinpeter/wrongturn/issues",
   "author": "Nithin Peter",
-  "keywords": ["llm", "evals", "agents", "ai-sdk", "testing", "agent-skills", "tanstack-intent"],
+  "keywords": [
+    "llm",
+    "evals",
+    "agents",
+    "ai-sdk",
+    "testing",
+    "agent-skills",
+    "tanstack-intent"
+  ],
   "type": "module",
-  "engines": { "node": ">=22.18" },
-  "bin": { "wrongturn": "./bin/wrongturn.js" },
-  "files": ["bin", "dist", "skills", "view"],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "wrongturn": "./bin/wrongturn.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "skills",
+    "view"
+  ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "typesVersions": {
     "*": {
-      "ai-sdk": ["dist/ai-sdk.d.ts"],
-      "replay": ["dist/replay.d.ts"],
-      "scorers": ["dist/scorers.d.ts"]
+      "langchain": ["dist/langchain.d.ts"],
+      "ai-sdk": [
+        "dist/ai-sdk.d.ts"
+      ],
+      "replay": [
+        "dist/replay.d.ts"
+      ],
+      "scorers": [
+        "dist/scorers.d.ts"
+      ]
     }
   },
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./ai-sdk": { "types": "./dist/ai-sdk.d.ts", "default": "./dist/ai-sdk.js" },
-    "./scorers": { "types": "./dist/scorers.d.ts", "default": "./dist/scorers.js" },
-    "./viewer": { "types": "./dist/viewer.d.ts", "default": "./dist/viewer.js" },
-    "./replay": { "types": "./dist/replay.d.ts", "default": "./dist/replay.js" }
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./ai-sdk": {
+      "types": "./dist/ai-sdk.d.ts",
+      "default": "./dist/ai-sdk.js"
+    },
+    "./langchain": { "types": "./dist/langchain.d.ts", "default": "./dist/langchain.js" },
+    "./scorers": {
+      "types": "./dist/scorers.d.ts",
+      "default": "./dist/scorers.js"
+    },
+    "./viewer": {
+      "types": "./dist/viewer.d.ts",
+      "default": "./dist/viewer.js"
+    },
+    "./replay": {
+      "types": "./dist/replay.d.ts",
+      "default": "./dist/replay.js"
+    }
   },
   "scripts": {
     "prepack": "pnpm build",
@@ -43,12 +83,21 @@
     "papaparse": "^5.7.2",
     "tsx": "^4.23.16"
   },
-  "peerDependencies": { "ai": "*", "zod": "*" },
+  "peerDependencies": {
+    "ai": "*",
+    "zod": "*"
+  },
   "peerDependenciesMeta": {
-    "ai": { "optional": true },
-    "zod": { "optional": true }
+    "ai": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
   },
   "devDependencies": {
+    "@langchain/core": "^1.5.7",
+    "@langchain/langgraph": "^1.8.2",
     "@types/papaparse": "^5.5.3",
     "ai": "^7.1.17",
     "zod": "^4.6.7"

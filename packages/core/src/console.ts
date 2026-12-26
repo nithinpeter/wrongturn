@@ -19,11 +19,15 @@ function runLabel(result: CaseResult, { run }: CaseRun): string {
   return run === 0 ? result.id : `${result.id} (run ${run + 1})`;
 }
 
-/** `a→b+c`: `a`, and then `b` and `c` in one step. */
+/** `a→b+c`: `a`, and then `b` and `c` in one step. `[d]` is a graph node. */
 function pathOf({ calls, tools }: RunTrace): string {
   if (!calls) return tools.join('→');
   return calls
-    .map(({ name, step }, index) => (index === 0 ? '' : step === calls[index - 1]!.step ? '+' : '→') + name)
+    .map(({ name, step, kind }, index) => {
+      const earlier = calls[index - 1];
+      const together = earlier && !kind && !earlier.kind && earlier.step === step;
+      return (earlier ? (together ? '+' : '→') : '') + (kind ? `[${name}]` : name);
+    })
     .join('');
 }
 
@@ -108,10 +112,14 @@ function summaryLines(result: EvalResult): string[] {
 }
 
 export function comparisonLines(name: string, comparison: Comparison): string[] {
-  const { before, after, changes, newlyFailing, recovered, unscored, added, removed } = comparison;
+  const { before, after, changes, moves, newlyFailing, recovered, unscored, added, removed } = comparison;
   const earlier = new Map(before.scorers.map((scorer) => [scorer.name, scorer.mean]));
   const later = new Set(after.scorers.map((scorer) => scorer.name));
   const lines = [`${name}, compared with the saved run (cases both have):`];
+  const unsure = new Set(moves.filter((move) => !move.real && move.before !== move.after).map(({ scorer }) => scorer));
+  if (comparison.models) {
+    lines.push(`  ! another model: ${comparison.models.before} → ${comparison.models.after}`);
+  }
 
   if (before.errors.length > 0 || after.errors.length > 0) {
     const failedBefore = String(before.errors.length).padStart(6);
@@ -121,7 +129,7 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
   for (const { name: scorer, mean } of after.scorers) {
     const was = earlier.get(scorer);
     const from = was === undefined ? 'new' : percent(was);
-    lines.push(`  ${scorer.padEnd(24)} ${from.padStart(6)} → ${percent(mean)}`);
+    lines.push(`  ${scorer.padEnd(24)} ${from.padStart(6)} → ${percent(mean)}${unsure.has(scorer) ? '  could be chance' : ''}`);
   }
 
   for (const { name: scorer, mean } of before.scorers) {

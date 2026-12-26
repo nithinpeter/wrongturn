@@ -55,6 +55,13 @@ Default-export the result from `wrongturn.config.ts`.
 
 Needs `ai` 7, and the `zod` it asks for: 3.25.76 or later, or 4.
 
+## wrongturn/langchain
+
+For LangChain.js and LangGraph.js. See [Other SDKs](../guides/other-sdks.mdx).
+
+- `recordRun((config) => graph.invoke(input, config), { timeout })` returns an `AgentTrace` with `result` and `nodes`. Pass `config` on: the recording happens through its callbacks.
+- `createJudge({ model, modelId })` makes a judge from any chat model.
+
 ## wrongturn/scorers
 
 `calls`, `neverCalls`, `maxCalls`, `maxSteps`, `cleanCalls`, `finished`, `says` and `neverSays`, or all of them as `traceScorers`. Also `groundedNumbers(sources?)` and `figuresIn(text)`. See [Scorers](../concepts/scorers.mdx).

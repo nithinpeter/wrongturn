@@ -1,7 +1,11 @@
-/** One password for people, and API keys for sending runs. */
+/** Sessions and the shared password for people, and API keys for sending and reading runs. */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** With the password. Changing it ends them all. */
+const PASSWORD_SESSION_MS = 30 * DAY_MS;
+/** With a company account. Short, so that someone who leaves the company is out within the day. */
+const SSO_SESSION_MS = DAY_MS / 2;
 const MAX_FAILURES = 20;
 const FAILURE_WINDOW_MS = 60_000;
 
@@ -18,15 +22,20 @@ export function newApiKey(): string {
   return `wt_${randomBytes(32).toString('base64url')}`;
 }
 
+/** Who is signed in. The password makes an admin without a name. */
+export interface Person {
+  email?: string;
+}
+
 export class Sessions {
-  readonly #password: string;
+  readonly #password: string | undefined;
   readonly #key: Buffer;
   #failures: number[] = [];
 
   /** `secret` is random and kept in the database. The password is mixed in, so changing it signs everyone out. */
-  constructor(password: string, secret: string) {
+  constructor(password: string | undefined, secret: string) {
     this.#password = password;
-    this.#key = createHmac('sha256', secret).update(password).digest();
+    this.#key = createHmac('sha256', secret).update(password ?? '').digest();
   }
 
   /** Too many wrong passwords lately, from anyone: behind a proxy, addresses cannot be trusted. */
@@ -36,22 +45,34 @@ export class Sessions {
   }
 
   accepts(password: string): boolean {
-    const right = same(password, this.#password);
+    const right = this.#password !== undefined && same(password, this.#password);
     if (!right) this.#failures.push(Date.now());
     return right;
   }
 
-  #sign(expires: string): string {
-    return createHmac('sha256', this.#key).update(expires).digest('base64url');
+  #sign(text: string): string {
+    return createHmac('sha256', this.#key).update(text).digest('base64url');
   }
 
-  create(now = Date.now()): { token: string; maxAge: number } {
-    const expires = String(now + SESSION_MS);
-    return { token: `${expires}.${this.#sign(expires)}`, maxAge: SESSION_MS / 1000 };
+  /** `value` in a form that a browser can keep and cannot change. `purpose` keeps one kind from passing as another. */
+  seal(purpose: string, value: unknown, forMs: number, now = Date.now()): string {
+    const text = Buffer.from(JSON.stringify({ value, expires: now + forMs })).toString('base64url');
+    return `${text}.${this.#sign(`${purpose}.${text}`)}`;
   }
 
-  valid(token: string | undefined, now = Date.now()): boolean {
-    const [expires, signature] = token?.split('.') ?? [];
-    return !!expires && !!signature && same(signature, this.#sign(expires)) && Number(expires) > now;
+  open<T>(purpose: string, sealed: string | undefined, now = Date.now()): T | undefined {
+    const [text, signature] = sealed?.split('.') ?? [];
+    if (!text || !signature || !same(signature, this.#sign(`${purpose}.${text}`))) return undefined;
+    const { value, expires } = JSON.parse(Buffer.from(text, 'base64url').toString('utf8')) as { value: T; expires: number };
+    return expires > now ? value : undefined;
+  }
+
+  create(person: Person): { token: string; maxAge: number } {
+    const lasts = person.email ? SSO_SESSION_MS : PASSWORD_SESSION_MS;
+    return { token: this.seal('session', person, lasts), maxAge: lasts / 1000 };
+  }
+
+  person(token: string | undefined): Person | undefined {
+    return this.open<Person>('session', token);
   }
 }

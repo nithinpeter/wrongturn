@@ -22,9 +22,25 @@ export interface TokenUsage {
   outputTokens: number;
 }
 
+/** A node of a graph that ran, for agents that are graphs. Scorers do not count it as a call. */
+export interface GraphNode {
+  name: string;
+  /** How many tool calls were started before it. This is its place on the path. */
+  afterCalls: number;
+  /** 1-based: the model round-trip it started in. */
+  step: number;
+  output?: unknown;
+  error?: string;
+  durationMs?: number;
+}
+
+/** A stop on the path: a tool call, or a graph node. */
+export type PathStop = Omit<ToolCall, 'id' | 'input'> & { id?: string; input?: unknown; kind?: 'node' };
+
 /** Everything one agent loop did. A driver's output usually extends it. */
 export interface AgentTrace {
   toolCalls: ToolCall[];
+  nodes?: GraphNode[];
   /** The reply of the final step. */
   text: string;
   steps: number;
@@ -109,8 +125,8 @@ export interface Unjudged {
 export interface RunTrace {
   steps: number;
   tools: string[];
-  /** The same calls in full: what each was sent, and what came back. */
-  calls?: ToolCall[];
+  /** The same calls in full, and between them the graph nodes that ran. */
+  calls?: PathStop[];
   usage?: TokenUsage;
   modelId?: string;
 }

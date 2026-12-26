@@ -139,6 +139,39 @@ it('finishes the run and the gate when the server does not answer, and says how 
   expect(cliWith(server, root, 'run', '--local').output).not.toContain('Could not send');
 });
 
+it('saves the pull request a run is for, and its own commit rather than the merge', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  for (const args of [['init'], ['add', '.'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-m', 'x']]) {
+    spawnSync('git', args, { cwd: root });
+  }
+  writeFileSync(join(root, 'event.json'), JSON.stringify({ pull_request: { number: 7, head: { sha: 'abc123' } } }));
+  const github = {
+    CI: 'true',
+    GITHUB_ACTOR: 'maya',
+    GITHUB_EVENT_PATH: join(root, 'event.json'),
+    GITHUB_SERVER_URL: 'https://github.com',
+    GITHUB_REPOSITORY: 'acme/shop',
+    GITHUB_RUN_ID: '42',
+  };
+  cliWith(github, root, 'run');
+  expect(JSON.parse(readFileSync(historyOf(root)[0]!, 'utf8'))).toMatchObject({
+    by: 'maya',
+    ci: true,
+    pr: 7,
+    job: 'https://github.com/acme/shop/actions/runs/42',
+    git: { commit: 'abc123' },
+  });
+});
+
+it('prints one line for each run that cannot be sent', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  cliIn(root, 'run', '--out', 'run.json');
+  const { status, output } = cliWith({ WRONGTURN_URL: 'http://127.0.0.1:1', WRONGTURN_API_KEY: 'wt_x' }, root, 'send', 'run.json');
+  expect(status).toBe(1);
+  expect(output).toContain('run.json: ');
+  expect(output).not.toContain('    at ');
+});
+
 it('says so when only half of the server is set', () => {
   const root = project({ 'a.eval.ts': evalNamed('a') });
   expect(cliWith({ WRONGTURN_URL: 'http://127.0.0.1:1' }, root, 'run')).toMatchObject({ status: 2 });
@@ -174,7 +207,7 @@ it('filters on the id or the category, ignoring case', () => {
   expect(cliIn(root, 'run', '--case', 'one').output).toContain('a: 1 cases');
 });
 
-it('fails when a check fell below the last run by more than is allowed', () => {
+it('fails when a check fell since the last run by more than chance explains', () => {
   const root = project({
     'a.eval.ts': `
       import { check, defineEval, fraction } from 'wrongturn';
@@ -184,13 +217,23 @@ it('fails when a check fell below the last run by more than is allowed', () => {
       });`,
   });
   const withShare = (share: string, ...flags: string[]) => cliWith({ SHARE: share }, root, 'run', ...flags);
-  expect(withShare('8', '--compare', 'last')).toMatchObject({ status: 2 });
-  withShare('8');
-  expect(withShare('7', '--no-save', '--compare', 'last', '--max-drop', '0.1')).toMatchObject({ status: 0 });
-  const worse = withShare('5', '--no-save', '--compare', 'last', '--max-drop', '0.1');
+  expect(withShare('10', '--compare', 'last')).toMatchObject({ status: 2 });
+  withShare('10', '--runs', '5');
+  // Neither covers what is being run, so neither is "last".
+  withShare('0', '--case', 'one');
+  withShare('0', '--model', 'other');
+
+  const flags = ['--no-save', '--compare', 'last', '--no-worse'];
+  expect(withShare('10', ...flags, '--runs', '5')).toMatchObject({ status: 0 });
+  const worse = withShare('0', ...flags, '--runs', '5', '--markdown', 'report.md');
   expect(worse.status).toBe(1);
-  expect(worse.output).toContain('a / Share: 80% → 50%');
-  expect(withShare('5', '--max-drop', '0.1')).toMatchObject({ status: 2 });
+  expect(worse.output).toContain('a / Share: 100% → 0%');
+  expect(readFileSync(join(root, 'report.md'), 'utf8')).toContain('- **one** / Share: 100% → 0%. 5 of 5 fell short. `some`');
+
+  const once = withShare('0', ...flags);
+  expect(once.status).toBe(0);
+  expect(once.output).toContain('too few repeats');
+  expect(withShare('0', '--no-worse')).toMatchObject({ status: 2 });
 });
 
 it('takes several filters', () => {

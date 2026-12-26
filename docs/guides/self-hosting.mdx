@@ -64,11 +64,39 @@ Any service that runs a container and can reach Postgres will do. Build the imag
 
 The server creates its tables when it starts. It keeps nothing on disk, so you can replace the container or run several. `/healthz` answers 200 when it can reach the database.
 
+## Signing in with company accounts
+
+Works with any provider that speaks OpenID Connect, such as Google, Okta, Entra ID and Keycloak. Register a web application there with the redirect address `https://evals.example.com/login/callback`, and set:
+
+| Variable | |
+|---|---|
+| `OIDC_ISSUER` | Such as `https://accounts.google.com` or `https://acme.okta.com` |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | From the application |
+| `PUBLIC_URL` | Where people reach the server: `https://evals.example.com` |
+| `WRONGTURN_ADMINS` | Email addresses that manage every project and see the activity, separated by commas |
+| `WRONGTURN_DOMAINS` | Such as `acme.com`: everyone there may sign in and make projects |
+
+Each person then sees only the projects they are a member of. Whoever makes a project manages it, and adds others in its settings: a person, or everyone at `@acme.com`. Members can view; managers can also change settings, make keys and delete.
+
+`WRONGTURN_PASSWORD` is optional here. If you set it, it is a way in for an admin when the provider is down. A session lasts 12 hours. Someone who is removed from a project loses it at once; someone whose company account is closed can use an open session until it ends.
+
+The server trusts the email address the provider sends, unless the provider says it is not verified. Use a provider in which people cannot choose their own address: with Entra ID, the issuer of your own tenant, not `common`.
+
+## Who can do what
+
+| | |
+|---|---|
+| API key | Sends runs to its project. Reads them too, if you ticked that when you made it: CI needs it for `--compare server:main` |
+| Member | Sees the runs of a project |
+| Manager | Also members, keys, and deleting a run or the project |
+| Admin, or the password without company accounts | Everything in every project, and `/activity`: sign-ins, and who changed or deleted what |
+
+Reading a run is not in the activity.
+
 ## Look after it
 
-- **Back up the database.** Everything is in it.
+- **Back up the database.** Everything is in it, unencrypted by the server: use a database with encryption at rest.
+- **To delete old runs**, set `KEEP_RUNS_DAYS=90`. It also deletes the run you compare with, once that is too old. One run can be deleted in the settings of its project.
 - **To upgrade**, pull the repository and build again. The tables are brought up to date at the next start.
-- **To sign everyone out**, change `WRONGTURN_PASSWORD`.
-- **To delete runs**, delete their project in its settings. There is no automatic expiry yet.
-
-There is one password for everyone. Whoever has it can read every project, create keys and delete projects. An API key can only send runs to its own project.
+- **To sign out everyone**, change `WRONGTURN_PASSWORD`. It is part of every signature, also with company accounts.
+- **What it connects to**: the database, and your provider when someone signs in. It sends nothing anywhere else.
