@@ -425,6 +425,10 @@ it('refuses a small upload that would take all the memory, and logs who was refu
   const filler = `${'[],'.repeat(5_000_000)}[]`;
   const run = JSON.stringify({ ...runNamed('run-1', 1), filler: 0 }).replace('"filler":0', `"filler":[${filler}]`);
   await expect(sendRun({ url, key }, run)).rejects.toThrow('more items');
+  // Fewer than that, and each one wrong: an error for every item would take more memory than the items.
+  const zeros = JSON.stringify(runNamed('run-1', 1)).replace(/"scores":\[[^\]]*\]/, `"scores":[${'0,'.repeat(1_500_000)}0]`);
+  await expect(sendRun({ url, key }, zeros)).rejects.toThrow('has 1500001 items, and 1000 is the most');
+  expect(events).toContain('key CI was refused a run: answered 400');
   // The same characters as text are nobody's problem.
   await sendRun({ url, key }, JSON.stringify(runNamed('run-1', 1, '[],"'.repeat(2_000_000))));
 

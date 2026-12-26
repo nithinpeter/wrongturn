@@ -102,6 +102,11 @@ const textOf = (content: unknown): string =>
 const plain = (content: unknown): unknown =>
   Array.isArray(content) && content.every((part) => isFields(part) && part.type === 'text') ? textOf(content) : content;
 
+/** What a page shows: `parts` of the message, or in what Mastra stores, of its `content`. */
+function pageParts(message: Fields): unknown[] | undefined {
+  return [message.parts, message.content?.parts].find(Array.isArray);
+}
+
 function saidIn(raw: unknown): Said {
   const said: Said = { role: undefined, text: '', calls: [], results: [] };
   if (!isFields(raw)) return said;
@@ -117,7 +122,7 @@ function saidIn(raw: unknown): Said {
     return said;
   }
 
-  const parts = Array.isArray(message.parts) ? message.parts : message.content;
+  const parts = pageParts(message) ?? message.content;
   if (typeof parts === 'string') said.text = parts;
   else if (Array.isArray(parts)) for (const part of parts) if (isFields(part)) addPart(said, part);
 
@@ -135,15 +140,16 @@ const isTurn = ({ role, results }: Said): boolean => role === 'user' && results.
 /**
  * Takes one turn out of a conversation: messages of the AI SDK, OpenAI,
  * Anthropic or LangChain, as a list or as the `messages` of an object.
- * `turn` counts the user's messages from 1. Without it, the last.
+ * `turn` counts the user's messages from 1. Without it, the last. `outputs`
+ * says what the results are, where the messages do not show it.
  */
-export function recordingOf(conversation: unknown, turn?: number): Recording {
+export function recordingOf(conversation: unknown, turn?: number, outputs?: Recording['outputs']): Recording {
   const raw = isFields(conversation) ? conversation.messages : conversation;
   if (!Array.isArray(raw)) throw new UsageError('Expected a list of messages, or an object with "messages"');
 
   const all = raw.map((message) => ({ message, said: saidIn(message) }));
   const turns = all.flatMap(({ said }, index) => (isTurn(said) ? [index] : []));
-  if (turns.length === 0) throw new UsageError('No message of a user in it. It reads messages of the AI SDK, OpenAI, Anthropic and LangChain');
+  if (turns.length === 0) throw new UsageError('No message of a user in it. It reads messages of the AI SDK, OpenAI, Anthropic, LangChain and Mastra');
   const at = turn === undefined ? turns.length - 1 : turn - 1;
   const start = turns[at];
   if (start === undefined) throw new UsageError(`There is no turn ${turn}: the user wrote ${turns.length} message(s)`);
@@ -158,13 +164,17 @@ export function recordingOf(conversation: unknown, turn?: number): Recording {
       return { name, input, ...(result && (result.error !== undefined ? { error: result.error } : { output: result.output })) };
     });
 
+  const reply = answer.findLast(({ said }) => said.role === 'assistant' && said.text.trim())?.said.text ?? '';
+  // Better than a recording that looks like an agent that did nothing.
+  if (calls.length === 0 && reply === '') throw new UsageError(`Found neither a call nor a reply in the ${answer.length} message(s) after it. It reads messages of the AI SDK, OpenAI, Anthropic, LangChain and Mastra`);
+
   return {
     version: VERSION,
     messages: all.slice(0, start + 1).filter(({ said }) => said.role !== 'system').map(({ message }) => message),
     calls,
-    reply: answer.findLast(({ said }) => said.role === 'assistant' && said.text.trim())?.said.text ?? '',
+    reply,
     // The page's messages keep what a tool returned. All others, what the model was given.
-    outputs: answer.some(({ message }) => Array.isArray(message.parts)) ? 'returned' : 'read',
+    outputs: outputs ?? (answer.some(({ message }) => pageParts(message)) ? 'returned' : 'read'),
   };
 }
 

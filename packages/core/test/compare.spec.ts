@@ -141,3 +141,12 @@ it('lets a check be renamed when told to', () => {
   expect(regressions('shop', comparison)).toEqual(['shop / Holds: scored before, and does not now. Use --allow-removed if that is meant']);
   expect(regressions('shop', comparison, true)).toEqual([]);
 });
+
+it('points at runs that fail a little more often everywhere', () => {
+  const five = () => result({ a: [1, 1, 1, 1, 1], b: [1, 1, 1, 1, 1], c: [1, 1, 1, 1, 1] }, 1);
+  const after = five();
+  for (const one of after.cases) Object.assign(one.runs[0]!, { error: 'boom', scores: [] });
+  const comparison = compareResults(five(), after);
+  expect(regressions('shop', comparison)).toEqual([]);
+  expect(comparison.suspects).toEqual(['100% of all runs finished, and now 80%']);
+});

@@ -68,6 +68,7 @@ const USAGE = `Usage:
   wrongturn record <messages.json>    take one turn of a real conversation, to run it again as a case
     --out <file>                      where to write it. Required
     --turn <n>                        the user's nth message. Default the last
+    --outputs returned|read           whether results are what tools returned, or what the model read of them
   wrongturn replay <path>             run a replay, write results.json and to-label.csv
     --model <id>  --limit <n>  --out-dir <directory>
   wrongturn report <to-label.csv>     score the labelled rows
@@ -400,13 +401,16 @@ async function record(args: string[]): Promise<number> {
   const { values: flags, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { out: { type: 'string' }, turn: { type: 'string' } },
+    options: { out: { type: 'string' }, turn: { type: 'string' }, outputs: { type: 'string' } },
   });
   const file = onlyPath(positionals);
   if (!file || !flags.out) throw new UsageError('record needs a file with messages, and --out <file>');
   if (!existsSync(file)) throw new UsageError(`No file ${file}`);
   if (existsSync(flags.out)) throw new UsageError(`${flags.out} exists. Choose another --out`);
   const turn = positiveInteger('--turn', flags.turn);
+
+  const { outputs } = flags;
+  if (outputs !== undefined && outputs !== 'returned' && outputs !== 'read') throw new UsageError(`--outputs is returned or read, got "${outputs}"`);
 
   let conversation: unknown;
   try {
@@ -415,7 +419,7 @@ async function record(args: string[]): Promise<number> {
     throw new UsageError(`${file} is not JSON: ${messageOf(error)}`);
   }
   const { redact } = await loadConfig();
-  const found = recordingOf(conversation, turn);
+  const found = recordingOf(conversation, turn, outputs);
   const recording = redact ? redactRecording(found, redact) : found;
   mkdirSync(dirname(resolve(flags.out)), { recursive: true });
   writeFileSync(flags.out, `${JSON.stringify(recording, null, 2)}\n`);

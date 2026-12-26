@@ -171,6 +171,24 @@ it.each<[string, unknown, 'read' | 'returned']>([
   ['LangChain, as JSON', JSON.parse(JSON.stringify(langchain())), 'read'],
   ['LangChain, stored', mapChatMessagesToStoredMessages(langchain()), 'read'],
   [
+    'Mastra stored',
+    [
+      { id: '1', role: 'user', content: { format: 2, parts: [{ type: 'text', text: 'Buy it' }], content: 'Buy it' } },
+      {
+        id: '2',
+        role: 'assistant',
+        content: {
+          format: 2,
+          parts: [
+            { type: 'tool-invocation', toolInvocation: { state: 'result', toolCallId: 'a', toolName: 'search', args: { q: 'kettle', page: 1 }, result: '["a"]' } },
+            { type: 'text', text: 'Bought.' },
+          ],
+        },
+      },
+    ],
+    'returned',
+  ],
+  [
     'AI SDK page',
     [
       { id: '1', role: 'user', parts: [{ type: 'text', text: 'Buy it' }] },
@@ -214,6 +232,8 @@ it('takes the turn that is asked for, with what came before it', () => {
   expect(recordingOf(conversation, 2)).toMatchObject({ messages: conversation.slice(0, 3), reply: 'Second.' });
   expect(() => recordingOf(conversation)).toThrow('Nothing follows message 3');
   expect(() => recordingOf(conversation, 4)).toThrow('There is no turn 4');
+  expect(() => recordingOf([conversation[0], { role: 'assistant', blocks: ['?'] }])).toThrow('neither a call nor a reply');
+  expect(recordingOf(conversation, 1, 'returned').outputs).toBe('returned');
   expect(() => recordingOf({ spans: [] })).toThrow('Expected a list of messages');
   expect(() => recordingOf([{ who: 'me' }])).toThrow('No message of a user');
 });

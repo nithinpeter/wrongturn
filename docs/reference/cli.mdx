@@ -80,10 +80,10 @@ The page reads `.wrongturn/runs/` in the current directory. It is served from yo
 ## record
 
 ```bash
-wrongturn record <messages.json> --out <file> [--turn <n>]
+wrongturn record <messages.json> --out <file> [--turn <n>] [--outputs returned|read]
 ```
 
-Takes one turn of a conversation that happened, with its tool calls and their results, so that a case can run it again. Without `--turn` it is the user's last message. Applies `redact`. Never writes over a file. See [From production to a case](../guides/production.mdx).
+Takes one turn of a conversation that happened, with its tool calls and their results, so that a case can run it again. Without `--turn` it is the user's last message. Applies `redact`. Never writes over a file. `--outputs` says whether the results in it are what the tools returned, or what the model read after a `toModelOutput`. It is found out by itself, except for the response messages of Mastra, which hold what was `returned`. See [From production to a case](../guides/production.mdx).
 
 ## replay
 

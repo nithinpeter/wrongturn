@@ -159,6 +159,10 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
     const [was, is] = [ran.flatMap(({ before: runs }) => runs), ran.flatMap(({ after: runs }) => runs)].map(mean);
     comparison.ran = { before: was!, after: is!, real: isReal(ran) };
   }
+  // Once is a provider's bad minute, in one line, and no reason to fail.
+  if (!comparison.ran.real && comparison.ran.after > 0 && comparison.ran.before - comparison.ran.after >= 0.1) {
+    comparison.suspects.push(`${percent(comparison.ran.before)} of all runs finished, and now ${percent(comparison.ran.after)}`);
+  }
   const certain = new Set(comparison.moves.filter(({ real }) => real).map(({ scorer }) => scorer));
   for (const { caseId, scorer, kind, before: was, after: is } of comparison.changes) {
     const repeats = after.cases.find(({ id }) => id === caseId)!.runs.length;

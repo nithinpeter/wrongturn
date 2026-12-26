@@ -4,9 +4,28 @@ import { z } from 'zod';
 
 const HOUR_MS = 60 * 60 * 1000;
 const EARLIEST = Date.UTC(2020, 0, 1);
+/** Of one repeat of one case. */
+const MOST_CALLS = 10_000;
+const MOST_SCORES = 1000;
 
 /** Postgres refuses \u0000 in a column, and nothing that is a name needs a control character. */
 const name = (longest: number) => z.string().max(longest).regex(/^[^\u0000-\u001f]*$/, 'has a control character');
+/**
+ * A list of `most` or fewer. Stops at the first item that is wrong: zod's own
+ * looks at all of them and keeps an error for each, which for millions of
+ * wrong items is more memory than a server has.
+ */
+function list<Item extends z.ZodType>(item: Item, most: number) {
+  return z.unknown().superRefine((value, context) => {
+    if (!Array.isArray(value)) return context.addIssue({ code: 'custom', message: 'should be a list' });
+    if (value.length > most) return context.addIssue({ code: 'custom', message: `has ${value.length} items, and ${most} is the most` });
+    for (const [index, one] of value.entries()) {
+      const issue = item.safeParse(one).error?.issues[0];
+      if (issue) return context.addIssue({ code: 'custom', path: [index, ...issue.path], message: issue.message });
+    }
+  });
+}
+
 const count = z.number().nonnegative();
 const reason = z.string();
 
@@ -27,39 +46,40 @@ const caseRun = z.looseObject({
   trace: z
     .looseObject({
       steps: count,
-      tools: z.array(name(500)),
-      calls: z.array(stop).optional(),
-      sent: z.array(z.looseObject({ step: count, messages: z.array(z.looseObject({ role: name(100) })) })).optional(),
+      tools: list(name(500), MOST_CALLS),
+      calls: list(stop, MOST_CALLS).optional(),
+      sent: list(z.looseObject({ step: count, messages: list(z.looseObject({ role: name(100) }), MOST_CALLS) }), MOST_CALLS).optional(),
       usage: usage.optional(),
       modelId: name(200).optional(),
     })
     .optional(),
-  scores: z.array(
-    z.looseObject({ name: name(200), kind: z.enum(['check', 'judge']), score: z.number().min(0).max(1), reason })
+  scores: list(
+    z.looseObject({ name: name(200), kind: z.enum(['check', 'judge']), score: z.number().min(0).max(1), reason }),
+    MOST_SCORES
   ),
-  unjudged: z.array(z.looseObject({ name: name(200), reason })).optional(),
+  unjudged: list(z.looseObject({ name: name(200), reason }), MOST_SCORES).optional(),
 });
 
 const result = z.looseObject({
   name: name(200),
   model: name(200),
   judgeModel: name(200).optional(),
-  cases: z.array(z.looseObject({ id: name(1000), category: name(200).optional(), runs: z.array(caseRun).max(1000) })).max(10_000),
-  skippedJudges: z.array(name(200)).max(100),
-  warnings: z.array(z.string().max(2000)).max(100),
-  reporterErrors: z.array(z.string().max(2000)).max(100),
+  cases: list(z.looseObject({ id: name(1000), category: name(200).optional(), runs: list(caseRun, 1000) }), 10_000),
+  skippedJudges: list(name(200), 100),
+  warnings: list(z.string().max(2000), 100),
+  reporterErrors: list(z.string().max(2000), 100),
 });
 
 const savedRun = z.looseObject({
   id: z.string().regex(/^[\w.-]{1,100}$/),
   startedAt: z.iso.datetime(),
-  args: z.array(name(1000)).max(200),
+  args: list(name(1000), 200),
   by: name(200).optional(),
   ci: z.boolean().optional(),
   pr: z.int().positive().optional(),
   job: name(1000).optional(),
   git: z.looseObject({ commit: name(100), branch: name(300).optional(), dirty: z.boolean() }).optional(),
-  results: z.array(result).min(1).max(200),
+  results: list(result, 200),
 });
 
 /** The run, or in words why it is refused. */
@@ -70,6 +90,7 @@ export function checkRun(run: unknown, now = Date.now()): SavedRun | string {
     const [first] = error.issues;
     return `The run is not in the right shape: ${first!.path.join('.')}: ${first!.message}`.slice(0, 500);
   }
+  if (run.results.length === 0) return 'The run is not in the right shape: results: is empty';
   const startedAt = Date.parse(run.startedAt);
   if (startedAt < EARLIEST || startedAt > now + HOUR_MS) {
     return `The run says it started at ${run.startedAt}. Is the clock of that machine right?`;
