@@ -1,4 +1,5 @@
 import { readable } from './readable.js';
+import type { Recording } from './recording.js';
 import type { CaseResult, CaseRun, EvalResult } from './types.js';
 
 /** Changes one text, and returns it unchanged when there is nothing to hide. */
@@ -59,4 +60,18 @@ export function redactResults(results: EvalResult[], redact: Redact): EvalResult
 
 export function redactCase(result: CaseResult, redact: Redact): CaseResult {
   return { ...result, input: redacted(result.input, redact), expected: redacted(result.expected, redact) };
+}
+
+export function redactRecording(recording: Recording, redact: Redact): Recording {
+  return {
+    ...recording,
+    messages: redacted(recording.messages, redact) as unknown[],
+    calls: recording.calls.map((call) => ({
+      ...call,
+      input: redacted(call.input, redact),
+      ...('output' in call ? { output: redacted(call.output, redact) } : {}),
+      ...(call.error !== undefined ? { error: redact(call.error) } : {}),
+    })),
+    reply: redact(recording.reply),
+  };
 }

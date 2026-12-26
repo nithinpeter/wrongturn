@@ -34,13 +34,13 @@ async function reach(url: string, path: string, request: RequestInit): Promise<R
   }
 }
 
-/** The newest run of a branch, for `--compare server:main`. */
+/** The newest run of a branch, for `--compare server:main`, or one run by its id. */
 export async function fetchBaseline(
   { url, key }: Destination,
-  { branch, evals, model }: { branch: string; evals: readonly string[]; model: string }
+  wanted: { branch: string; evals: readonly string[]; model: string } | { run: string }
 ): Promise<unknown> {
-  const query = new URLSearchParams({ branch, model });
-  for (const name of evals) query.append('eval', name);
+  const query = new URLSearchParams('run' in wanted ? wanted : { branch: wanted.branch, model: wanted.model });
+  if ('evals' in wanted) for (const name of wanted.evals) query.append('eval', name);
   const response = await reach(url, `/api/baseline?${query}`, { headers: { authorization: `Bearer ${key}` } });
   const body = await response.json().catch(() => undefined);
   if (response.ok) return body;

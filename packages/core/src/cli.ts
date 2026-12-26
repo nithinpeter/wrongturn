@@ -1,5 +1,5 @@
-import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { register as registerCommonJs } from 'tsx/cjs/api';
@@ -21,7 +21,8 @@ import {
   sheetIn,
   writeReplay,
 } from './replay.js';
-import { redactResults } from './redact.js';
+import { recordingOf } from './recording.js';
+import { redactRecording, redactResults } from './redact.js';
 import { runEval } from './runner.js';
 import {
   describeRun,
@@ -54,7 +55,7 @@ const USAGE = `Usage:
     --local                           skip the configured reporters, and do not send the run
     --out <file>                      also save the run to this file
     --no-save                         do not save the run to .wrongturn/runs
-    --compare <file>                  show what moved since a saved run. Also: last, or server:<branch>.
+    --compare <file>                  show what moved since a saved run. Also: last, server:<branch>, or server:<run id>.
                                       Repeat it to fall back on another
     --no-worse                        with --compare: exit 1 when a check fell by more than chance explains, or a case is gone
     --allow-removed                   with --no-worse: cases and evals may be gone
@@ -63,6 +64,9 @@ const USAGE = `Usage:
   wrongturn send <file...>            send saved runs to WRONGTURN_URL
   wrongturn view                      look through the saved runs in a browser
     --port <n>  --no-open
+  wrongturn record <messages.json>    take one turn of a real conversation, to run it again as a case
+    --out <file>                      where to write it. Required
+    --turn <n>                        the user's nth message. Default the last
   wrongturn replay <path>             run a replay, write results.json and to-label.csv
     --model <id>  --limit <n>  --out-dir <directory>
   wrongturn report <to-label.csv>     score the labelled rows
@@ -87,7 +91,9 @@ function gateMinimum(value: string | undefined): number | undefined {
   return minimum;
 }
 
-/** What `--compare` names: a file, `last`, or `server:<branch>`. */
+const RUN_ID = /^\d{4}-\d\d-\d\dT[\d.-]+Z-[0-9a-f]{6}$/;
+
+/** What `--compare` names: a file, `last`, `server:<branch>` or `server:<run id>`. */
 async function baselineFor(
   wanted: string,
   evals: Wanted[],
@@ -97,7 +103,11 @@ async function baselineFor(
   if (wanted === 'last') return lastRun(evals, model);
   if (!wanted.startsWith('server:')) return readSaved(wanted);
   if (!server) throw new UsageError(`--compare ${wanted} needs WRONGTURN_URL and WRONGTURN_API_KEY`);
-  const run = await fetchBaseline(server, { branch: wanted.slice('server:'.length), evals: evals.map(({ name }) => name), model });
+  const name = wanted.slice('server:'.length);
+  const run = await fetchBaseline(
+    server,
+    RUN_ID.test(name) ? { run: name } : { branch: name, evals: evals.map((one) => one.name), model }
+  );
   if (!isSavedRun(run)) throw new UsageError('The server sent something that is not a run');
   return run;
 }
@@ -371,6 +381,42 @@ async function send(args: string[]): Promise<number> {
   return failed > 0 ? 1 : 0;
 }
 
+async function record(args: string[]): Promise<number> {
+  const { values: flags, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { out: { type: 'string' }, turn: { type: 'string' } },
+  });
+  const file = onlyPath(positionals);
+  if (!file || !flags.out) throw new UsageError('record needs a file with messages, and --out <file>');
+  if (!existsSync(file)) throw new UsageError(`No file ${file}`);
+  if (existsSync(flags.out)) throw new UsageError(`${flags.out} exists. Choose another --out`);
+  const turn = positiveInteger('--turn', flags.turn);
+
+  let conversation: unknown;
+  try {
+    conversation = JSON.parse(readFileSync(file, 'utf8'));
+  } catch (error) {
+    throw new UsageError(`${file} is not JSON: ${messageOf(error)}`);
+  }
+  const { redact } = await loadConfig();
+  const found = recordingOf(conversation, turn);
+  const recording = redact ? redactRecording(found, redact) : found;
+  mkdirSync(dirname(resolve(flags.out)), { recursive: true });
+  writeFileSync(flags.out, `${JSON.stringify(recording, null, 2)}\n`);
+
+  const path = found.calls.map(({ name }) => name).join(', ') || 'no calls';
+  print(`${flags.out}: ${found.messages.length} message(s), then ${path}`);
+  const lost = found.calls.filter((call) => call.output === undefined && call.error === undefined);
+  if (lost.length > 0) print(`  No result in it for: ${lost.map(({ name }) => name).join(', ')}`);
+  print(
+    redact
+      ? '  Your redact function ran over it. Read it before you commit it.'
+      : '  It holds what the customer wrote and what your tools returned. Read it before you commit it, or give the config a redact function.'
+  );
+  return 0;
+}
+
 async function view(args: string[]): Promise<never> {
   const { values: flags, positionals } = parseArgs({
     args,
@@ -419,6 +465,7 @@ async function main(): Promise<number> {
   if (command === 'run') return run(args);
   if (command === 'send') return send(args);
   if (command === 'view') return view(args);
+  if (command === 'record') return record(args);
   if (command === 'replay') return replay(args);
   if (command === 'report') return report(args);
 

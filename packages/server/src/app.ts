@@ -211,6 +211,13 @@ export async function createApp(options: AppOptions): Promise<Server> {
       seen(request, `key ${project.key}`, project.name, 'was refused: the key cannot read runs');
       throw new HttpError(403, `This key can only send runs. Make one that can also read them in the settings of ${project.name}`);
     }
+    const id = query.get('run');
+    if (id !== null) {
+      const named = await inTurn(() => store.run(project.id, id.slice(0, 100)));
+      if (!named) throw new HttpError(404, `${project.name} has no run ${id.slice(0, 100)}. It may have been deleted`);
+      seen(request, `key ${project.key}`, project.name, `read the run ${named.id} as a baseline`);
+      return sendJson(response, 200, named);
+    }
     const [branch, model, evals] = [query.get('branch') ?? '', query.get('model') ?? 'production', query.getAll('eval')];
     const run = await inTurn(() => store.baseline(project.id, branch, evals, model));
     if (!run) {

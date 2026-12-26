@@ -1,6 +1,6 @@
 {
   "name": "wrongturn",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "license": "MIT",
   "description": "Offline evals for LLM agents: run the production harness, record the trajectory, score it with checks that say why.",
   "repository": {
@@ -44,6 +44,7 @@
       "replay": [
         "dist/replay.d.ts"
       ],
+      "recording": ["dist/recording.d.ts"],
       "scorers": [
         "dist/scorers.d.ts"
       ]
@@ -59,6 +60,7 @@
       "default": "./dist/ai-sdk.js"
     },
     "./langchain": { "types": "./dist/langchain.d.ts", "default": "./dist/langchain.js" },
+    "./recording": { "types": "./dist/recording.d.ts", "default": "./dist/recording.js" },
     "./scorers": {
       "types": "./dist/scorers.d.ts",
       "default": "./dist/scorers.js"

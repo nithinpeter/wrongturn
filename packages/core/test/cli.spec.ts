@@ -395,3 +395,25 @@ it('replays, refuses to overwrite the sheet, and reports on the labels', () => {
   expect(output).toContain('1 labelled rows');
   expect(output).toContain('← current');
 });
+
+it('records a turn of a conversation, redacted, and never over a file that is there', () => {
+  const root = project({});
+  writeFileSync(join(root, 'wrongturn.config.ts'), "export default { redact: (text) => text.replaceAll('maya@example.com', '[email]') };");
+  const conversation = [
+    { role: 'user', content: 'I am maya@example.com' },
+    { role: 'assistant', content: null, tool_calls: [{ id: 'a', function: { name: 'find', arguments: '{"email":"maya@example.com"}' } }] },
+    { role: 'tool', tool_call_id: 'a', content: 'maya@example.com has 2 orders' },
+    { role: 'assistant', content: 'Hello maya@example.com' },
+  ];
+  writeFileSync(join(root, 'messages.json'), JSON.stringify(conversation));
+  const { status, output } = cliIn(root, 'record', 'messages.json', '--out', 'evals/recordings/hello.json');
+  expect(output).toContain('1 message(s), then find');
+  expect(status).toBe(0);
+  const text = readFileSync(join(root, 'evals/recordings/hello.json'), 'utf8');
+  expect(text).not.toContain('maya@');
+  expect(JSON.parse(text)).toMatchObject({ calls: [{ name: 'find', input: { email: '[email]' }, output: '[email] has 2 orders' }] });
+
+  expect(cliIn(root, 'record', 'messages.json', '--out', 'evals/recordings/hello.json')).toMatchObject({ status: 2 });
+  expect(cliIn(root, 'record', 'messages.json')).toMatchObject({ status: 2 });
+  expect(cliIn(root, 'record', 'messages.json', '--turn', '2', '--out', 'x.json').output).toContain('There is no turn 2');
+});

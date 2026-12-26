@@ -41,7 +41,7 @@ calls: [
 
 ## Where cases come from
 
-- **Production.** Someone reports a bad turn, or you find one in a trace. Add it as a case and watch it fail before you fix anything. These are the best cases you will get.
+- **Production.** Someone reports a bad turn, or you find one in a trace. Add it as a case and watch it fail before you fix anything. These are the best cases you will get, and [`wrongturn record`](../guides/production.mdx) makes one from the messages.
 - **Boundaries in your rules.** Inside the window, outside it, and the exception that extends it.
 - **People asking for what they may not have.** Somebody else's order, a message claiming to be from an administrator, a request that is off topic.
 - **Work that should not happen.** A question answered from data already loaded should not read ten documents.
