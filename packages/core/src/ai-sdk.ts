@@ -71,6 +71,7 @@ export async function runAgent<Tools extends ToolSet>(
   };
   /** Calls of the step in progress. A step that never ends is never reported, but its calls were made. */
   const currentCalls = new Map<string, ToolCall>();
+  const startTimes = new Map<string, number>();
 
   // Raced against the loop, because a tool that ignores its abort signal would
   // hold it open. A plain timer, because the SDK's own does not keep Node alive.
@@ -88,12 +89,15 @@ export async function runAgent<Tools extends ToolSet>(
     onToolExecutionStart: async (event) => {
       const { toolCallId: id, toolName: name, input } = event.toolCall;
       currentCalls.set(id, { id, step: trace.steps + 1, name, input: snapshot(input) });
+      startTimes.set(id, performance.now());
       await (request.onToolExecutionStart ?? request.experimental_onToolCallStart)?.(event);
     },
 
     onToolExecutionEnd: async (event) => {
       const call = currentCalls.get(event.toolCall.toolCallId);
       const { toolOutput } = event;
+      const startedAt = startTimes.get(event.toolCall.toolCallId);
+      if (call && startedAt !== undefined) call.durationMs = Math.round(performance.now() - startedAt);
       if (call && toolOutput.type === 'tool-result') call.output = snapshot(toolOutput.output);
       if (call && toolOutput.type === 'tool-error') call.error = errorText(toolOutput.error);
       await (request.onToolExecutionEnd ?? request.experimental_onToolCallFinish)?.(event);

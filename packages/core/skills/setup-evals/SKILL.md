@@ -87,7 +87,7 @@ Make `--model scripted` play fixed replies, and anything else run a real model. 
 ## 5. Run it
 
 ```bash
-npx wrongturn run <agent> --model scripted --gate --out .evals/first.json
+npx wrongturn run <agent> --model scripted --gate --out .wrongturn/first.json
 ```
 
 `--gate` makes it exit 1 on a failure. Read the saved file and check that every tool call you expect is there with its input and output. Calls that are missing usually mean the driver is not recording. A run that hangs often means that an error in the script or a stand-in was swallowed.
@@ -120,4 +120,4 @@ It often does. Check it against the code, then **leave the case red and report i
 - whether a real model has run, and the command to do that
 - what the eval cannot see
 
-Add `.evals/` to `.gitignore`: saved runs hold inputs and replies. Do not commit unless asked.
+Runs are saved in `.wrongturn/`, which ignores itself in git: they hold inputs and replies. Tell the user, and set `save: false` in the config if real customer data must not stay on disk. Do not commit unless asked.

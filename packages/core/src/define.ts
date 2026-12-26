@@ -74,6 +74,8 @@ export interface Config {
   judge?: (modelId: string | undefined) => Judge | undefined;
   /** Extra places results go. The console reporter is always on. */
   reporters?: Reporter[];
+  /** Save every run to `.wrongturn/runs/`. Default true. The files hold inputs and replies. */
+  save?: boolean;
 }
 
 export function defineConfig(config: Config): Config {

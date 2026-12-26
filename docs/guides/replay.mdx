@@ -27,7 +27,7 @@ export default defineReplay({
 wrongturn replay triage/triage
 ```
 
-This writes two files to `.evals/`, which belongs in your `.gitignore`: they hold your inputs. `results.json` has everything. `to-label.csv` has every item where the new decision differs from `before`, and a sample where they agree, because both can be wrong.
+This writes two files to `.wrongturn/replays/`, which git ignores, because they hold your inputs. `results.json` has everything. `to-label.csv` has every item where the new decision differs from `before`, and a sample where they agree, because both can be wrong.
 
 ## 2. Label it
 
@@ -38,7 +38,7 @@ Fill in the `human` column. The sheet leaves out both verdicts, so the labels ar
 ## 3. Read the report
 
 ```bash
-wrongturn report .evals/triage/<run>/to-label.csv
+wrongturn report .wrongturn/replays/triage/<run>/to-label.csv
 ```
 
 ```text

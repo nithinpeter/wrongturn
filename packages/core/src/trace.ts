@@ -11,15 +11,24 @@ export function isAgentTrace(value: unknown): value is AgentTrace {
   );
 }
 
-/** One or more agent loops as one run: steps and tokens summed, tools in order. */
+/** One or more agent loops as one run: steps and tokens summed, calls in order. */
 export function traceOf(...traces: AgentTrace[]): RunTrace {
   const usages = traces.flatMap((trace) => trace.usage ?? []);
   const total = (pick: (usage: TokenUsage) => number) =>
     usages.reduce((sum, usage) => sum + pick(usage), 0);
 
+  // Numbered on from the loops before, so that steps do not repeat.
+  let stepsBefore = 0;
+  const calls = traces.flatMap(({ toolCalls, steps }) => {
+    const offset = stepsBefore;
+    stepsBefore += steps;
+    return toolCalls.map((call) => ({ ...call, step: call.step + offset }));
+  });
+
   const run: RunTrace = {
-    steps: traces.reduce((sum, trace) => sum + trace.steps, 0),
-    tools: traces.flatMap((trace) => trace.toolCalls.map((call) => call.name)),
+    steps: stepsBefore,
+    tools: calls.map((call) => call.name),
+    calls,
     modelId: traces.find((trace) => trace.modelId)?.modelId,
   };
 

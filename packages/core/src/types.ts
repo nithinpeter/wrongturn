@@ -12,6 +12,8 @@ export interface ToolCall {
   output?: unknown;
   /** Why the call failed: a schema rejection, a throw, or a timeout while it ran. */
   error?: string;
+  /** How long the tool ran. Unset when it never ran, never finished, or was not timed. */
+  durationMs?: number;
 }
 
 export interface TokenUsage {
@@ -101,6 +103,8 @@ export interface ScoreResult extends ScoreValue {
 export interface RunTrace {
   steps: number;
   tools: string[];
+  /** The same calls in full: what each was sent, and what came back. */
+  calls?: ToolCall[];
   usage?: TokenUsage;
   modelId?: string;
 }

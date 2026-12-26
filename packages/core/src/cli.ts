@@ -10,6 +10,7 @@ import { comparisonLines, consoleReporter, reportLines } from './console.js';
 import { type EvalDefinition, firstRepeated } from './define.js';
 import { writeSkillPointers } from './init.js';
 import { findFiles, loadConfig, loadDefinition } from './load.js';
+import { messageOf } from './message-of.js';
 import {
   readReplay,
   type ReplayDefinition,
@@ -19,7 +20,7 @@ import {
   writeReplay,
 } from './replay.js';
 import { runEval } from './runner.js';
-import { readRun, writeRun } from './saved-run.js';
+import { describeRun, openStore, readRun, saveRun, timestamp, writeRun } from './saved-run.js';
 import { gateFailures } from './summary.js';
 import type { EvalResult } from './types.js';
 import { UsageError } from './usage-error.js';
@@ -34,7 +35,8 @@ const USAGE = `Usage:
     --judge-model <id>                in place of the configured judge
     --no-judge                        checks only
     --local                           console only: skip the configured reporters
-    --out <file>                      save every input, output and score
+    --out <file>                      also save the run to this file
+    --no-save                         do not save the run to .wrongturn/runs
     --compare <file>                  show what moved since a saved run
     --gate [share]                    exit 1 when a check's mean is below it (default 1)
   wrongturn replay <path>             run a replay, write results.json and to-label.csv
@@ -91,6 +93,7 @@ async function run(args: string[]): Promise<number> {
       'no-judge': { type: 'boolean' },
       local: { type: 'boolean' },
       out: { type: 'string' },
+      'no-save': { type: 'boolean' },
       compare: { type: 'string' },
       gate: { type: 'string' },
     },
@@ -117,6 +120,9 @@ async function run(args: string[]): Promise<number> {
   const reporters = [consoleReporter()];
   if (!flags.local) reporters.push(...(config.reporters ?? []));
   const results: EvalResult[] = [];
+  const info = describeRun(args);
+  let keep = !flags['no-save'] && config.save !== false;
+  let kept: string | undefined;
 
   for (const spec of specs) {
     const cases = flags.case === undefined ? spec.cases : casesMatching(spec, flags.case);
@@ -131,7 +137,16 @@ async function run(args: string[]): Promise<number> {
     );
     results.push(result);
     // After each one, so that a later crash costs only what had not run.
-    if (flags.out) writeRun(flags.out, results);
+    if (keep) {
+      try {
+        kept = saveRun(info, results);
+      } catch (error) {
+        // Nobody asked for this file, so a full or read-only disk must not cost the run.
+        keep = false;
+        console.error(`Could not save the run: ${messageOf(error)}`);
+      }
+    }
+    if (flags.out) writeRun(flags.out, info, results);
 
     for (const error of result.reporterErrors) console.error(`${spec.name}: a reporter failed: ${error}`);
 
@@ -144,7 +159,8 @@ async function run(args: string[]): Promise<number> {
     }
   }
 
-  if (flags.out && results.length > 0) console.log(`Saved to ${flags.out}`);
+  const saves = results.length > 0 ? [kept, flags.out].filter((file) => file !== undefined) : [];
+  if (saves.length > 0) console.log(`Saved to ${saves.join(' and ')}`);
 
   if (gate === undefined) return 0;
   const failures = gateFailures(results, gate);
@@ -171,8 +187,7 @@ async function replay(args: string[]): Promise<number> {
   if (!file || others.length > 0) throw new UsageError('replay needs the path of one *.replay.ts');
 
   const spec = await loadDefinition<ReplayDefinition>(file, 'replay', 'defineReplay');
-  const stamp = new Date().toISOString().replaceAll(':', '-');
-  const directory = flags['out-dir'] ?? join('.evals', spec.name, stamp);
+  const directory = flags['out-dir'] ?? join(openStore(), 'replays', spec.name, timestamp());
   if (existsSync(sheetIn(directory))) {
     throw new UsageError(`${sheetIn(directory)} exists and may hold labels. Choose another --out-dir`);
   }

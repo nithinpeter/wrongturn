@@ -12,14 +12,14 @@ If there is no `*.eval.ts` yet, use the `setup-evals` skill first, with this as 
 3. **Write the case** beside the others, in their style. The id is a sentence that says what failed, such as `refund outside the window`. Expect the outcome, not the exact wording. Use an existing scorer if one can see the problem. Skip cases a new scorer does not apply to by returning `null`.
 4. **Watch it fail**, before you fix anything:
    ```bash
-   npx wrongturn run <eval> --case "<id>" --runs 3 --out .evals/before.json
+   npx wrongturn run <eval> --case "<id>" --runs 3 --out .wrongturn/before.json
    ```
    Say how many model calls that is, and ask before you spend money.
    Only a real model can show a mistake in how the agent behaves. A scripted one (`--model scripted`) can show a mistake in its code: a guard, a tool, the history.
    It must fail for the reason you named. If it passes, the case does not show the bug yet: check the input, the state and the history of the conversation. If it fails sometimes, that is a finding, so say how often.
 5. **Stop here unless asked to fix it.** If you are, change the harness and not the case or its scorer. Then run the whole eval, not only the new case:
    ```bash
-   npx wrongturn run <eval> --runs 3 --compare .evals/before.json
+   npx wrongturn run <eval> --runs 3 --compare .wrongturn/before.json
    ```
 
 Report the case, the reason it failed with, and how often. If only a scripted model was available, say that the failure was scripted and not seen in a real one.

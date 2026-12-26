@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   symlinkSync,
   writeFileSync,
@@ -28,7 +29,8 @@ function cliIn(cwd: string, ...args: string[]) {
   return { status, output: stdout + stderr };
 }
 
-const cli = (...args: string[]) => cliIn(SUPPORT, ...args);
+/** Over an example, leaving no history behind in it. */
+const cli = (...args: string[]) => cliIn(SUPPORT, ...args, '--no-save');
 
 /** A project with this library installed and these files under `evals/`. */
 function project(evals: Record<string, string>, packageJson: object = { type: 'module' }): string {
@@ -77,6 +79,51 @@ it('saves a run and compares the next one with it', () => {
   expect(output).toContain('↑ refund outside the window / RefundLedger: 0% → 100%');
 });
 
+const historyOf = (root: string) => {
+  const directory = join(root, '.wrongturn/runs');
+  return existsSync(directory) ? readdirSync(directory).map((name) => join(directory, name)) : [];
+};
+
+it('keeps every run, out of git, in a form --compare reads', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a'), 'b.eval.ts': evalNamed('b') });
+  const git = (...args: string[]) =>
+    spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
+  git('init', '-b', 'trunk');
+  git('add', 'evals', 'package.json');
+  git('commit', '-m', 'first');
+
+  expect(cliIn(root, 'run', '--case', 'one').output).toContain('Saved to .wrongturn/runs/');
+  cliIn(root, 'run');
+
+  const [first, second] = historyOf(root);
+  expect(historyOf(root)).toHaveLength(2);
+  const saved = JSON.parse(readFileSync(first!, 'utf8'));
+  expect(saved).toMatchObject({
+    args: ['--case', 'one'],
+    git: { branch: 'trunk', commit: git('rev-parse', 'HEAD').stdout.trim() },
+    results: [{ name: 'a' }, { name: 'b' }],
+  });
+  expect(first).toContain(saved.id);
+  expect(git('status', '--porcelain').stdout).not.toContain('.wrongturn');
+  expect(cliIn(root, 'run', '--compare', second!).output).toContain('a, compared with');
+});
+
+it('keeps nothing when told not to, by the flag or the config', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  expect(cliIn(root, 'run', '--no-save').output).not.toContain('Saved to');
+  writeFileSync(join(root, 'wrongturn.config.ts'), 'export default { save: false };');
+  cliIn(root, 'run');
+  expect(existsSync(join(root, '.wrongturn'))).toBe(false);
+});
+
+it('finishes the run and the gate when the history cannot be written', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  writeFileSync(join(root, '.wrongturn'), 'a file, not a directory');
+  const { status, output } = cliIn(root, 'run', '--gate');
+  expect(status).toBe(0);
+  expect(output).toContain('Could not save the run');
+});
+
 it('says what to do without a key, and fails the gate', () => {
   const { status, output } = cli('run', '--case', 'off topic', '--gate');
   expect(status).toBe(1);
@@ -90,7 +137,7 @@ it.each([
   [['run', '--nope'], "Unknown option '--nope'"],
   [['run', 'support', '--gate', '90%'], 'Expected one path, also got: 90%'],
   [['run', '--compare', 'nowhere.json'], 'No saved run at nowhere.json'],
-  [['run', '--compare', 'package.json'], 'package.json was not saved with --out'],
+  [['run', '--compare', 'package.json'], 'package.json is not a run saved by this version'],
 ])('exits 2 on %j', (args, message) => {
   const { status, output } = cli(...args);
   expect(status).toBe(2);
