@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { compareResults } from '../src/compare.js';
+import { compareResults, regressions } from '../src/compare.js';
 import { comparisonLines } from '../src/console.js';
 import type { EvalResult } from '../src/types.js';
 
@@ -63,7 +63,7 @@ it('lists cases that stopped running, and scores that went missing', () => {
   });
   const printed = comparisonLines('support', comparison).join('\n');
   expect(printed).toMatch(/failed runs +1 → 1/);
-  expect(printed).toContain('now failing to run: crashes');
+  expect(printed).toContain('failed to run at least once: crashes');
   expect(printed).toMatch(/Gone +100% → not scored/);
 });
 
@@ -71,4 +71,31 @@ it('does not report rounding as a change', () => {
   const before = result({ a: [0.7] }, 1);
   const after = result({ a: [0.7, 0.7, 0.7] }, 1);
   expect(compareResults(before, after).changes).toEqual([]);
+});
+
+it('lets a case fail to run now and then, and not every time', () => {
+  const crash = (from: EvalResult, id: string, times: number) => {
+    for (const run of from.cases.find((one) => one.id === id)!.runs.slice(0, times)) Object.assign(run, { error: 'boom', scores: [] });
+    return from;
+  };
+  const five = () => result({ a: [1, 1, 1, 1, 1], b: [1, 1, 1, 1, 1] }, 1);
+
+  expect(regressions('shop', compareResults(five(), crash(five(), 'a', 1)))).toEqual([]);
+  expect(regressions('shop', compareResults(crash(five(), 'a', 1), crash(five(), 'a', 5)))).toEqual(['shop / a: ran before, and does not now']);
+  expect(regressions('shop', compareResults(five(), crash(crash(five(), 'a', 4), 'b', 4)))).toEqual(['shop: 100% of the runs finished, and now 20%']);
+});
+
+it('says when a case expects something else than before', () => {
+  const [before, after] = [result({ a: [1], b: [1] }, 1), result({ a: [1], b: [1] }, 1)];
+  before.cases[0]!.expected = JSON.parse('{"says":["/yes/"]}');
+  after.cases[0]!.expected = { says: [/yes/] };
+  after.cases[1]!.expected = {};
+  expect(compareResults(before, after).edited).toEqual(['b']);
+});
+
+it('points at a large drop in one case that it cannot be sure of', () => {
+  const steady = { b: [1, 1, 1, 1, 1], c: [1, 1, 1, 1, 1] };
+  const comparison = compareResults(result({ a: [1, 1, 1, 1, 1], ...steady }, 1), result({ a: [1, 0, 0, 0, 1], ...steady }, 1));
+  expect(regressions('shop', comparison)).toEqual([]);
+  expect(comparison.suspects).toEqual(['a / Holds: 100% → 40%']);
 });

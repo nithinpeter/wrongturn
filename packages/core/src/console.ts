@@ -1,7 +1,10 @@
 import type { Comparison } from './compare.js';
+import { print } from './originals.js';
 import type { LabelReport } from './replay.js';
-import { percent, summarise } from './summary.js';
-import type { CaseResult, CaseRun, EvalResult, Reporter } from './types.js';
+import { dollars, modelOf, percent, summarise } from './summary.js';
+import type { CaseResult, CaseRun, EvalResult, PathStop, Reporter, RunTrace } from './types.js';
+
+const MOST_STOPS = 12;
 
 type Write = (line: string) => void;
 
@@ -18,6 +21,25 @@ function runLabel(result: CaseResult, { run }: CaseRun): string {
   return run === 0 ? result.id : `${result.id} (run ${run + 1})`;
 }
 
+/** `a→b+c`: `a`, and then `b` and `c` in one step. `[d]` is a graph node. */
+function pathOf({ calls, tools }: RunTrace): string {
+  if (!calls) return tools.join('→');
+  // A graph passes many nodes. Beyond this only the calls say what a line has room for.
+  const shown = calls.length > MOST_STOPS ? calls.filter(({ kind }) => !kind) : calls;
+  const path = joined(shown.slice(0, MOST_STOPS));
+  return shown.length > MOST_STOPS ? `${path}→… (${shown.length} calls)` : path;
+}
+
+function joined(calls: PathStop[]): string {
+  return calls
+    .map(({ name, step, kind }, index) => {
+      const earlier = calls[index - 1];
+      const together = earlier && !kind && !earlier.kind && earlier.step === step;
+      return (earlier ? (together ? '+' : '→') : '') + (kind ? `[${name}]` : name);
+    })
+    .join('');
+}
+
 function traceLine(label: string, { durationMs, trace }: CaseRun): string {
   const parts = [label.padEnd(44), `${(durationMs / 1000).toFixed(1)}s`.padStart(6)];
 
@@ -29,14 +51,14 @@ function traceLine(label: string, { durationMs, trace }: CaseRun): string {
         `out ${kTokens(trace.usage.outputTokens).padStart(5)}`
       );
     }
-    parts.push(` ${trace.tools.join('→') || 'no tools'}`);
+    parts.push(` ${pathOf(trace) || 'no tools'}`);
   }
 
   return parts.join(' ');
 }
 
 /** One line per run as it finishes, `✗` lines for whatever fell short, then the summary. */
-export function consoleReporter(write: Write = console.log): Reporter {
+export function consoleReporter(write: Write = print): Reporter {
   return {
     onRun(_evalName, result, run) {
       const label = runLabel(result, run);
@@ -68,9 +90,11 @@ function summaryLines(result: EvalResult): string[] {
   if (inputTokens !== undefined) cost.push(`in ${kTokens(inputTokens)}`);
   if (outputTokens !== undefined) cost.push(`out ${kTokens(outputTokens)}`);
 
+  if (summary.mean.cost !== undefined) cost.push(dollars(summary.mean.cost));
+
   const lines = [
     '',
-    `${result.name}: ${result.cases.length} cases, ${runCount} runs, model ${result.model}${judge}`,
+    `${result.name}: ${result.cases.length} cases, ${runCount} runs, model ${modelOf(result)}${judge}`,
   ];
 
   if (summary.errors.length > 0) {
@@ -84,6 +108,7 @@ function summaryLines(result: EvalResult): string[] {
     lines.push(`  ? ${name} could not judge ${count} of ${runCount} runs, which are not in its score`);
   }
   lines.push(`  mean per run: ${cost.join(', ')}`);
+  if (summary.cost !== undefined) lines.push(`  all runs: ${dollars(summary.cost)}, without the judge`);
 
   if (summary.flips.length > 0) lines.push('  flipped between runs:');
   for (const { caseId, scorer, passed, runs } of summary.flips) {
@@ -91,7 +116,7 @@ function summaryLines(result: EvalResult): string[] {
   }
 
   if (result.skippedJudges.length > 0) {
-    lines.push(`  not judged (no judge configured): ${result.skippedJudges.join(', ')}`);
+    lines.push(`  not judged (no judge, or --no-judge): ${result.skippedJudges.join(', ')}`);
   }
   for (const warning of result.warnings) lines.push(`  ! ${warning}`);
 
@@ -99,10 +124,14 @@ function summaryLines(result: EvalResult): string[] {
 }
 
 export function comparisonLines(name: string, comparison: Comparison): string[] {
-  const { before, after, changes, newlyFailing, recovered, unscored, added, removed } = comparison;
-  const earlier = new Map(before.scorers.map((scorer) => [scorer.name, scorer.mean]));
+  const { before, after, changes, moves, gone, newlyFailing, recovered, unscored, added, removed, edited } = comparison;
+  const moved = new Map(moves.map((move) => [move.scorer, move]));
   const later = new Set(after.scorers.map((scorer) => scorer.name));
   const lines = [`${name}, compared with the saved run (cases both have):`];
+  const unsure = new Set(moves.filter((move) => !move.real && move.before !== move.after).map(({ scorer }) => scorer));
+  if (comparison.models) {
+    lines.push(`  ! another model: ${comparison.models.before} → ${comparison.models.after}`);
+  }
 
   if (before.errors.length > 0 || after.errors.length > 0) {
     const failedBefore = String(before.errors.length).padStart(6);
@@ -110,9 +139,10 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
   }
 
   for (const { name: scorer, mean } of after.scorers) {
-    const was = earlier.get(scorer);
-    const from = was === undefined ? 'new' : percent(was);
-    lines.push(`  ${scorer.padEnd(24)} ${from.padStart(6)} → ${percent(mean)}`);
+    // Over the cases it scored both times: any other mean would compare different cases.
+    const move = moved.get(scorer);
+    const from = move ? percent(move.before) : 'new';
+    lines.push(`  ${scorer.padEnd(24)} ${from.padStart(6)} → ${percent(move?.after ?? mean)}${unsure.has(scorer) ? '  could be chance' : ''}`);
   }
 
   for (const { name: scorer, mean } of before.scorers) {
@@ -124,6 +154,7 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
     ['steps', before.mean.steps, after.mean.steps, (value) => value.toFixed(1)],
     ['input tokens', before.mean.inputTokens, after.mean.inputTokens, kTokens],
     ['output tokens', before.mean.outputTokens, after.mean.outputTokens, kTokens],
+    ['cost', before.mean.cost, after.mean.cost, dollars],
   ];
   for (const [label, was, is, format] of costs) {
     if (was === undefined || is === undefined) continue;
@@ -136,12 +167,15 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
       `  ${mark} ${change.caseId} / ${change.scorer}: ${percent(change.before)} → ${percent(change.after)}`
     );
   }
-  if (newlyFailing.length > 0) lines.push(`  ✗ now failing to run: ${newlyFailing.join(', ')}`);
+  if (gone.length > 0) lines.push(`  ✗ no longer run: ${gone.join(', ')}`);
+  const sometimes = newlyFailing.filter((caseId) => !gone.includes(caseId));
+  if (sometimes.length > 0) lines.push(`  ✗ failed to run at least once: ${sometimes.join(', ')}`);
   if (recovered.length > 0) lines.push(`  runs again: ${recovered.join(', ')}`);
   if (unscored.length > 0) {
     const pairs = unscored.map(({ caseId, scorer }) => `${caseId} / ${scorer}`);
     lines.push(`  no longer scored: ${pairs.join(', ')}`);
   }
+  if (edited.length > 0) lines.push(`  ! the case itself changed: ${edited.join(', ')}`);
   if (added.length > 0) lines.push(`  new cases: ${added.join(', ')}`);
   if (removed.length > 0) lines.push(`  cases not run: ${removed.join(', ')}`);
 

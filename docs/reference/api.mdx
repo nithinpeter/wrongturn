@@ -28,7 +28,9 @@ Default-export the result from `wrongturn.config.ts`.
 | `evalsDir?` | Default `evals` |
 | `judge?(modelId)` | Builds the judge, or returns undefined to skip judge scorers |
 | `reporters?` | See [Reporters](../guides/reporters.mdx) |
+| `prices?` | `{ [modelId]: { input, cachedInput?, output } }`, in dollars per million tokens. Shows what runs cost |
 | `save?` | Save every run to `.wrongturn/runs/`. Default true. See [Saved runs](./cli.mdx) |
+| `redact?(text)` | Changes every text of a run before anything shows or keeps it. See [Saved runs](./cli.mdx) |
 
 ### Scoring
 
@@ -38,11 +40,12 @@ Default-export the result from `wrongturn.config.ts`.
 ### Traces
 
 - `traceOf(...traces)` adds up several `AgentTrace`s for the `trace` field.
+- A task that throws has no scores, and its path is lost with it, unless the error has the `AgentTrace` so far as its `trace`. `runAgent` and `recordRun` add it. In your own driver: `throw Object.assign(error, { trace })`.
 - `toolResultTexts(trace)` is each tool result as text, in order.
 
 ### Running from code
 
-- `runEval(definition, { runs, modelId, judge, reporters })` returns an `EvalResult`. For some of the cases, pass `{ ...definition, cases }`.
+- `runEval(definition, { runs, modelId, judge, reporters, redact, prices })` returns an `EvalResult`. For some of the cases, pass `{ ...definition, cases }`.
 - `summarise(cases)` gives scorer means, flips, errors, judgements that could not be made, and mean cost.
 - `consoleReporter(write?)` is the default output.
 - `readable` is a `JSON.stringify` replacer for reporters. It writes functions and patterns as text, where JSON would drop them.
@@ -50,9 +53,17 @@ Default-export the result from `wrongturn.config.ts`.
 ## wrongturn/ai-sdk
 
 - `runAgent(request)` takes what `generateText` takes and returns an `AgentTrace`, also when its `timeout` cuts the run off.
+- `runAgent(agent, call)` does the same for an agent object, such as a `ToolLoopAgent`. `call` is what its `generate` takes.
 - `createJudge({ model, modelId, maxOutputTokens? })` returns a `Judge` with `passFail(prompt)` and `ask(prompt, schema)`.
 
 Needs `ai` 7, and the `zod` it asks for: 3.25.76 or later, or 4.
+
+## wrongturn/langchain
+
+For LangChain.js and LangGraph.js. See [Other SDKs](../guides/other-sdks.mdx).
+
+- `recordRun((config) => graph.invoke(input, config), { timeout })` returns an `AgentTrace` with `result` and `nodes`. Pass `config` on: the recording happens through its callbacks.
+- `createJudge({ model, modelId })` makes a judge from any chat model.
 
 ## wrongturn/scorers
 

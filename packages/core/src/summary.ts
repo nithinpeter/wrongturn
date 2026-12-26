@@ -23,7 +23,9 @@ export interface Summary {
   errors: { caseId: string; run: number; error: string }[];
   /** Judgements that could not be made, and are not in the means. */
   unjudged: { caseId: string; run: number; scorer: string; reason: string }[];
-  mean: { seconds: number; steps?: number; inputTokens?: number; outputTokens?: number };
+  mean: { seconds: number; steps?: number; inputTokens?: number; outputTokens?: number; cost?: number };
+  /** Of all runs with a price, in dollars. Unset when none has one. */
+  cost?: number;
 }
 
 /** Means that differ by less than this differ only by floating-point rounding. */
@@ -73,6 +75,8 @@ export function summarise(cases: readonly CaseResult[]): Summary {
 
   const runs = cases.flatMap((result) => result.runs);
 
+  const costs = runs.flatMap((run) => run.trace?.cost ?? []);
+
   return {
     scorers: [...scorers].map(([name, { kind, scores }]) => ({
       name,
@@ -96,7 +100,9 @@ export function summarise(cases: readonly CaseResult[]): Summary {
       steps: meanOf(runs.map((run) => run.trace?.steps)),
       inputTokens: meanOf(runs.map((run) => run.trace?.usage?.inputTokens)),
       outputTokens: meanOf(runs.map((run) => run.trace?.usage?.outputTokens)),
+      cost: meanOf(costs),
     },
+    ...(costs.length > 0 ? { cost: costs.reduce((sum, cost) => sum + cost, 0) } : {}),
   };
 }
 
@@ -111,6 +117,9 @@ export function gateFailures(results: readonly EvalResult[], minimum: number): s
   return results.flatMap(({ name, cases }) => {
     const { scorers, errors } = summarise(cases);
     const checks = scorers.filter((scorer) => scorer.kind === 'check');
+    const runs = cases.reduce((sum, one) => sum + one.runs.length, 0);
+    // A provider that is down would otherwise fill the page with the same line.
+    if (errors.length === runs) return [`${name}: all ${runs} runs failed. ${errors[0]?.error ?? ''}`.trim()];
     const failures = errors.map(({ caseId, error }) => `${name} / ${caseId}: ${error}`);
 
     if (checks.length === 0) failures.push(`${name}: no check scored anything`);
@@ -123,6 +132,18 @@ export function gateFailures(results: readonly EvalResult[], minimum: number): s
 
     return failures;
   });
+}
+
+/** The model to show: the override, or what production turned out to use. */
+export function modelOf({ model, cases }: EvalResult): string {
+  if (model !== 'production') return model;
+  const used = new Set(cases.flatMap(({ runs }) => runs.flatMap(({ trace }) => trace?.modelId ?? [])));
+  return used.size > 0 ? `${[...used].join(', ')} (production)` : model;
+}
+
+/** Two digits that say something, however small. */
+export function dollars(cost: number): string {
+  return `$${cost >= 1 || cost === 0 ? cost.toFixed(2) : Number(cost.toPrecision(2)).toFixed(Math.max(2, 1 - Math.floor(Math.log10(cost))))}`;
 }
 
 export function percent(share: number): string {

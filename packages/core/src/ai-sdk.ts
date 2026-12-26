@@ -14,9 +14,34 @@ import { z } from 'zod/v4';
 
 import { fail, pass } from './define.js';
 import { messageOf } from './message-of.js';
+import { sentRecorder, withTrace } from './trace.js';
 import type { AgentTrace, Judge, TokenUsage, ToolCall } from './types.js';
 
-export type AgentRequest<Tools extends ToolSet> = Parameters<typeof generateText<Tools>>[0];
+/** What `runtimeContext` may be. */
+type Context = NonNullable<Parameters<typeof generateText>[0]['runtimeContext']>;
+
+export type AgentRequest<Tools extends ToolSet, RuntimeContext extends Context = Context> = Parameters<
+  typeof generateText<Tools, RuntimeContext>
+>[0];
+
+/** An agent object, such as the SDK's `ToolLoopAgent`. */
+export interface AgentLike<Call> {
+  generate(call: Call): PromiseLike<{ text: string }>;
+}
+
+/** What the recorder listens to. Any of them may be there already. */
+type Callbacks = Pick<
+  AgentRequest<ToolSet>,
+  | 'timeout'
+  | 'onStepStart'
+  | 'experimental_onStepStart'
+  | 'onToolExecutionStart'
+  | 'experimental_onToolCallStart'
+  | 'onToolExecutionEnd'
+  | 'experimental_onToolCallFinish'
+  | 'onStepEnd'
+  | 'onStepFinish'
+>;
 
 const JUDGE_TIMEOUT_MS = 300_000;
 
@@ -54,15 +79,32 @@ function isTimeout(error: unknown): boolean {
 
 /**
  * Runs one agent turn over what a production harness builds and records the
- * path it took. Takes everything `generateText` takes. With a `timeout`, a run
- * that is cut off returns what it did until then.
+ * path it took. Takes everything `generateText` takes, or an agent object and
+ * what its `generate` takes. With a `timeout`, a run that is cut off returns
+ * what it did until then.
  */
-export async function runAgent<Tools extends ToolSet>(
-  request: AgentRequest<Tools>
+export function runAgent<Tools extends ToolSet, RuntimeContext extends Context = Context>(
+  request: AgentRequest<Tools, RuntimeContext>
+): Promise<AgentTrace>;
+export function runAgent<Call extends object>(agent: AgentLike<Call>, call: NoInfer<Call>): Promise<AgentTrace>;
+export function runAgent(first: object, call?: object): Promise<AgentTrace> {
+  if (call === undefined) {
+    return record(first as Callbacks, (request) => generateText(request as AgentRequest<ToolSet>));
+  }
+  const agent = first as AgentLike<object> & { settings?: { timeout?: Callbacks['timeout'] } };
+  // The agent's own timeout, which it would apply out of our sight.
+  return record({ timeout: agent.settings?.timeout, ...call }, (request) => agent.generate(request));
+}
+
+async function record(
+  request: Callbacks,
+  run: (request: Callbacks) => PromiseLike<{ text: string }>
 ): Promise<AgentTrace> {
   const usage: TokenUsage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
+  const { sent, add } = sentRecorder();
   const trace: AgentTrace = {
     toolCalls: [],
+    sent,
     text: '',
     steps: 0,
     finishReason: null,
@@ -83,8 +125,15 @@ export async function runAgent<Tools extends ToolSet>(
     timer = setTimeout(() => reject(error), totalMs);
   });
 
-  const loop = generateText<Tools>({
+  const loop = run({
     ...request,
+
+    onStepStart: async (event) => {
+      const { instructions, messages } = event;
+      const system = [instructions ?? []].flat().map((one) => (typeof one === 'string' ? { role: 'system', content: one } : one));
+      add(event.stepNumber + 1, [...system, ...messages].map(({ role, content }) => ({ role, content })));
+      await (request.onStepStart ?? request.experimental_onStepStart)?.(event);
+    },
 
     onToolExecutionStart: async (event) => {
       const { toolCallId: id, toolName: name, input } = event.toolCall;
@@ -141,10 +190,10 @@ export async function runAgent<Tools extends ToolSet>(
     const result = await Promise.race([loop, timeout]);
     return { ...trace, text: result.text };
   } catch (error) {
-    if (request.timeout === undefined || !isTimeout(error)) throw error;
-
     // Copies: the abandoned loop may still be writing to the originals.
     const toolCalls = [...trace.toolCalls, ...currentCalls.values()].map((call) => ({ ...call }));
+    if (request.timeout === undefined || !isTimeout(error)) throw withTrace(error, { ...trace, toolCalls });
+
     for (const call of toolCalls.slice(trace.toolCalls.length)) {
       if (!('output' in call)) call.error ??= 'still running when the run timed out';
     }

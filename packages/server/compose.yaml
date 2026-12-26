@@ -1,0 +1,49 @@
+# The server and its database on one machine. See docs/guides/self-hosting.mdx.
+#   cp .env.example .env    then fill in both passwords
+#   docker compose up --build --detach
+name: wrongturn
+
+services:
+  server:
+    build:
+      context: ../..
+      dockerfile: packages/server/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      # This machine only. Put a proxy with HTTPS in front before you open it to others.
+      - '127.0.0.1:4747:4747'
+    environment:
+      WRONGTURN_PASSWORD: ${WRONGTURN_PASSWORD:?set it in .env}
+      # All optional. See "Signing in with company accounts" and "Look after it".
+      OIDC_ISSUER:
+      OIDC_CLIENT_ID:
+      OIDC_CLIENT_SECRET:
+      OIDC_SCOPES:
+      OIDC_GROUPS_CLAIM:
+      PUBLIC_URL:
+      WRONGTURN_ADMINS:
+      WRONGTURN_DOMAINS:
+      KEEP_RUNS_DAYS:
+      TRUSTED_PROXIES:
+      DATABASE_URL: postgres://wrongturn:${POSTGRES_PASSWORD:?set it in .env}@db:5432/wrongturn
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wrongturn
+      POSTGRES_DB: wrongturn
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set it in .env}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U wrongturn -d wrongturn']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  data:

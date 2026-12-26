@@ -1,4 +1,4 @@
-import { isStepCount, tool } from 'ai';
+import { isStepCount, tool, ToolLoopAgent } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { expect, it } from 'vitest';
 import { z } from 'zod';
@@ -39,6 +39,16 @@ function modelSaying(...replies: Reply[]) {
     },
   });
 }
+
+const replying = (text: string) =>
+  new MockLanguageModelV4({
+    doGenerate: async () => ({
+      content: [{ type: 'text', text }],
+      finishReason: { unified: 'stop', raw: undefined },
+      usage: USAGE,
+      warnings: [],
+    }),
+  });
 
 const tools = {
   add: tool({
@@ -83,6 +93,44 @@ it('records the path: every call with its step, input, output or error', async (
     { step: 2, name: 'add', input: { a: 'one' }, error: expect.stringMatching(/^a: .*; b: /) },
     { step: 3, name: 'explode', error: 'payment service is down' },
   ]);
+});
+
+it('records an agent object, with its own callbacks, options and timeout', async () => {
+  const steps: number[] = [];
+  const agent = new ToolLoopAgent({
+    model: new MockLanguageModelV4({ doGenerate: async () => new Promise(() => {}) }),
+    tools,
+    timeout: 20,
+    onStepEnd: () => void steps.push(1),
+    callOptionsSchema: z.object({ customer: z.string() }),
+    prepareCall: ({ options, ...rest }) => ({ ...rest, instructions: `Help ${options.customer}`, model: replying('hello') }),
+  });
+  const trace = await runAgent(agent, { prompt: 'hi', options: { customer: 'maya' } });
+  expect(trace).toMatchObject({ text: 'hello', steps: 1, timedOut: false });
+  expect(steps).toEqual([1]);
+
+  const stuck = new ToolLoopAgent({
+    model: new MockLanguageModelV4({ doGenerate: async () => new Promise(() => {}) }),
+    timeout: 20,
+  });
+  expect(await runAgent(stuck, { prompt: 'hi' })).toMatchObject({ timedOut: true });
+
+  // @ts-expect-error the agent needs its options
+  const missing = () => runAgent(agent, { prompt: 'hi' });
+  expect(missing).toBeTypeOf('function');
+});
+
+it('takes a typed runtime context', async () => {
+  // An interface has no index signature, and the SDK asks for one.
+  type Shop = { customer: string };
+  const runtimeContext: Shop = { customer: 'maya' };
+  const trace = await runAgent({
+    model: replying('hello'),
+    prompt: 'hi',
+    runtimeContext,
+    prepareStep: ({ runtimeContext: shop }) => ({ instructions: shop.customer }),
+  });
+  expect(trace.text).toBe('hello');
 });
 
 it('says when the loop ended at the step cap', async () => {
@@ -200,4 +248,27 @@ it('sends the schema it is asked to fill', async () => {
     type: 'json',
     schema: { properties: { tone: { type: 'number' } } },
   });
+});
+
+it('keeps what the model read, not only what the tool returned', async () => {
+  const lookUp = tool({
+    inputSchema: z.object({}),
+    execute: () => ({ long: 'x'.repeat(100) }),
+    toModelOutput: () => ({ type: 'text' as const, value: 'short' }),
+  });
+  const replies = () => modelSaying({ tool: 'lookUp', input: {} }, { text: 'Done.' });
+  const picture = { type: 'file' as const, mediaType: 'image/png', data: new Uint8Array(5000) };
+  const settings = { instructions: 'Be kind.', tools: { lookUp }, stopWhen: isStepCount(5) };
+  const messages = [{ role: 'user' as const, content: [{ type: 'text' as const, text: 'Hi' }, picture] }];
+  const direct = await runAgent({ model: replies(), ...settings, messages });
+  const agent = await runAgent(new ToolLoopAgent({ model: replies(), ...settings }), { messages });
+
+  for (const { sent } of [direct, agent]) {
+    expect(sent!.map(({ step, messages: fresh }) => [step, fresh.map(({ role }) => role)])).toEqual([
+      [1, ['system', 'user']],
+      [2, ['assistant', 'tool']],
+    ]);
+    expect(JSON.stringify(sent![1])).toContain('"short"');
+    expect(JSON.stringify(sent![0])).toContain('[5000 bytes]');
+  }
 });

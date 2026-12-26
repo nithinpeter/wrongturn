@@ -1,41 +1,14 @@
 /** `wrongturn view`: the saved runs as a page, served to this machine only. */
 import { spawn } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
-import { compareResults } from './compare.js';
 import { messageOf } from './message-of.js';
-import { readSaved, type RunInfo, type SavedRun, STORE } from './saved-run.js';
-import { summarise, type Summary } from './summary.js';
+import { readSaved, type SavedRun, STORE } from './saved-run.js';
+import { compareView, listed, type ListedRun, PAGE_HEADERS, runView, viewerPage } from './viewer.js';
 
-const PAGE = new URL('../view/index.html', import.meta.url);
 const LOCAL_NAMES = ['localhost', '127.0.0.1'];
-
-interface ListedRun extends RunInfo {
-  evals: { name: string; model: string; cases: number; runs: number; failedCases: number; summary: Summary }[];
-}
-
-/** Judges do not count: their scores move between runs of unchanged code. */
-function failedCases({ cases }: SavedRun['results'][number]): number {
-  return cases.filter(({ runs }) =>
-    runs.some((run) => run.error !== undefined || run.scores.some(({ kind, score }) => kind === 'check' && score < 1))
-  ).length;
-}
-
-function listed({ results, ...info }: SavedRun): ListedRun {
-  return {
-    ...info,
-    evals: results.map((result) => ({
-      name: result.name,
-      model: result.model,
-      cases: result.cases.length,
-      runs: result.cases.reduce((sum, { runs }) => sum + runs.length, 0),
-      failedCases: failedCases(result),
-      summary: summarise(result.cases),
-    })),
-  };
-}
 
 /** The saved runs of one project. Reads the directory each time, so a new run shows without a restart. */
 class History {
@@ -78,20 +51,12 @@ class History {
   /** Only ids that are in the directory, so that a request cannot name another file. */
   get(id: string | null): SavedRun | undefined {
     if (id === null || !this.#ids().includes(id)) return undefined;
-    return readSaved(join(this.#directory, `${id}.json`));
+    return { ...readSaved(join(this.#directory, `${id}.json`)), id };
   }
 }
 
 function send(response: ServerResponse, status: number, type: string, body: string): void {
-  response.writeHead(status, {
-    'content-type': `${type}; charset=utf-8`,
-    'cache-control': 'no-store',
-    // The page shows text from customers and models. It may run its own script and talk to this server.
-    'content-security-policy':
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-    'x-content-type-options': 'nosniff',
-    'referrer-policy': 'no-referrer',
-  });
+  response.writeHead(status, { 'content-type': `${type}; charset=utf-8`, ...PAGE_HEADERS });
   response.end(body);
 }
 
@@ -102,14 +67,13 @@ export function viewServer(directory = join(STORE, 'runs')): Server {
     const run = (name: string) => history.get(url.searchParams.get(name));
 
     if (url.pathname === '/api/runs') return history.list();
-    if (url.pathname === '/api/run') return run('id');
+    if (url.pathname === '/api/run') {
+      const found = run('id');
+      return found && runView(found);
+    }
     if (url.pathname === '/api/compare') {
       const [before, after] = [run('before'), run('after')];
-      if (!before || !after) return undefined;
-      return after.results.flatMap((result) => {
-        const earlier = before.results.find(({ name }) => name === result.name);
-        return earlier ? [{ name: result.name, ...compareResults(earlier, result) }] : [];
-      });
+      return before && after && compareView(before, after);
     }
     return undefined;
   }
@@ -121,7 +85,7 @@ export function viewServer(directory = join(STORE, 'runs')): Server {
 
     try {
       const url = new URL(request.url ?? '/', 'http://localhost');
-      if (url.pathname === '/') return send(response, 200, 'text/html', readFileSync(PAGE, 'utf8'));
+      if (url.pathname === '/') return send(response, 200, 'text/html', viewerPage());
 
       const found = answer(url);
       if (found === undefined) return send(response, 404, 'application/json', '{"error":"Not found"}');

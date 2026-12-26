@@ -1,16 +1,18 @@
-import { existsSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { register as registerCommonJs } from 'tsx/cjs/api';
 import { register as registerModules } from 'tsx/esm/api';
 
-import { compareResults } from './compare.js';
+import { compareResults, regressions } from './compare.js';
 import { comparisonLines, consoleReporter, reportLines } from './console.js';
 import { type EvalDefinition, firstRepeated } from './define.js';
 import { writeSkillPointers } from './init.js';
 import { findFiles, loadConfig, loadDefinition } from './load.js';
+import { failedReport, markdownReport, type ReportedEval } from './markdown.js';
 import { messageOf } from './message-of.js';
+import { print, printError } from './originals.js';
 import {
   readReplay,
   type ReplayDefinition,
@@ -19,8 +21,22 @@ import {
   sheetIn,
   writeReplay,
 } from './replay.js';
+import { redactResults } from './redact.js';
 import { runEval } from './runner.js';
-import { describeRun, openStore, readRun, saveRun, timestamp, writeRun } from './saved-run.js';
+import {
+  describeRun,
+  isSavedRun,
+  lastRun,
+  openStore,
+  readSaved,
+  saveRun,
+  type SavedRun,
+  type Wanted,
+  serialiseRun,
+  timestamp,
+  writeRun,
+} from './saved-run.js';
+import { type Destination, destination, fetchBaseline, sendRun } from './send.js';
 import { gateFailures } from './summary.js';
 import type { EvalResult } from './types.js';
 import { UsageError } from './usage-error.js';
@@ -30,16 +46,21 @@ const USAGE = `Usage:
   wrongturn init                      let your coding agent find the skills that write evals
     --dir <directory>                 where it looks for skills, if not .claude/skills or .agents/skills
   wrongturn run [path]                run the evals under evals/, or under evals/<path>
-    --case <text>                     only cases whose id or category contains it
+    --case <text>                     only cases whose id or category contains it. Can be repeated
     --runs <n>                        repeat each case, one after another
     --model <id>                      in place of production's model
     --judge-model <id>                in place of the configured judge
     --no-judge                        checks only
-    --local                           console only: skip the configured reporters
+    --local                           skip the configured reporters, and do not send the run
     --out <file>                      also save the run to this file
     --no-save                         do not save the run to .wrongturn/runs
-    --compare <file>                  show what moved since a saved run
+    --compare <file>                  show what moved since a saved run. Also: last, or server:<branch>.
+                                      Repeat it to fall back on another
+    --no-worse                        with --compare: exit 1 when a check fell by more than chance explains, or a case is gone
+    --allow-removed                   with --no-worse: cases and evals may be gone
+    --markdown <file>                 write a report for a pull request
     --gate [share]                    exit 1 when a check's mean is below it (default 1)
+  wrongturn send <file...>            send saved runs to WRONGTURN_URL
   wrongturn view                      look through the saved runs in a browser
     --port <n>  --no-open
   wrongturn replay <path>             run a replay, write results.json and to-label.csv
@@ -66,6 +87,43 @@ function gateMinimum(value: string | undefined): number | undefined {
   return minimum;
 }
 
+/** What `--compare` names: a file, `last`, or `server:<branch>`. */
+async function baselineFor(
+  wanted: string,
+  evals: Wanted[],
+  model: string,
+  server: Destination | undefined
+): Promise<SavedRun> {
+  if (wanted === 'last') return lastRun(evals, model);
+  if (!wanted.startsWith('server:')) return readSaved(wanted);
+  if (!server) throw new UsageError(`--compare ${wanted} needs WRONGTURN_URL and WRONGTURN_API_KEY`);
+  const run = await fetchBaseline(server, { branch: wanted.slice('server:'.length), evals: evals.map(({ name }) => name), model });
+  if (!isSavedRun(run)) throw new UsageError('The server sent something that is not a run');
+  return run;
+}
+
+/** The first of several that is there, so that a server that is down need not stop a pull request. */
+async function firstBaseline(
+  wanted: string[],
+  ...rest: [evals: Wanted[], model: string, server: Destination | undefined]
+): Promise<{ run: SavedRun; from: string }> {
+  for (const [index, from] of wanted.entries()) {
+    try {
+      return { run: await baselineFor(from, ...rest), from };
+    } catch (error) {
+      if (!(error instanceof UsageError) || index === wanted.length - 1) throw error;
+      printError(`${error.message}. Trying ${wanted[index + 1]}`);
+    }
+  }
+  throw new UsageError('Nothing to compare with');
+}
+
+/** `2026-03-20T10-15-00.000Z-a1b2c3 (main 1a2b3c4)` */
+function described({ id, git }: SavedRun, wanted: string): string {
+  const source = git ? ` (${git.branch ?? 'no branch'} ${git.commit.slice(0, 7)}${git.dirty ? ', with uncommitted changes' : ''})` : '';
+  return `${id ?? wanted}${source}`;
+}
+
 /** A path left over is usually a mistyped flag value, and ignoring it would run less than was asked. */
 function onlyPath(positionals: string[]): string | undefined {
   const [path, ...extra] = positionals;
@@ -73,10 +131,10 @@ function onlyPath(positionals: string[]): string | undefined {
   return path;
 }
 
-function casesMatching(spec: EvalDefinition, filter: string): EvalDefinition['cases'] {
-  const wanted = filter.toLowerCase();
+function casesMatching(spec: EvalDefinition, filters: string[]): EvalDefinition['cases'] {
+  const wanted = filters.map((filter) => filter.toLowerCase());
   return spec.cases.filter(({ id, category = '' }) =>
-    [id, category].some((text) => text.toLowerCase().includes(wanted))
+    [id, category].some((text) => wanted.some((filter) => text.toLowerCase().includes(filter)))
   );
 }
 
@@ -89,7 +147,7 @@ async function run(args: string[]): Promise<number> {
     args: spelledOut,
     allowPositionals: true,
     options: {
-      case: { type: 'string' },
+      case: { type: 'string', multiple: true },
       runs: { type: 'string' },
       model: { type: 'string' },
       'judge-model': { type: 'string' },
@@ -97,14 +155,19 @@ async function run(args: string[]): Promise<number> {
       local: { type: 'boolean' },
       out: { type: 'string' },
       'no-save': { type: 'boolean' },
-      compare: { type: 'string' },
+      compare: { type: 'string', multiple: true },
+      'no-worse': { type: 'boolean' },
+      'allow-removed': { type: 'boolean' },
+      markdown: { type: 'string' },
       gate: { type: 'string' },
     },
   });
   const path = onlyPath(positionals);
   const runs = positiveInteger('--runs', flags.runs);
   const gate = gateMinimum(flags.gate);
-  const saved = flags.compare === undefined ? undefined : readRun(flags.compare);
+  const noWorse = flags['no-worse'] ?? false;
+  if (noWorse && !flags.compare) throw new UsageError('--no-worse needs --compare');
+  const server = destination();
 
   const config = await loadConfig();
   const evalsDir = config.evalsDir ?? 'evals';
@@ -119,6 +182,28 @@ async function run(args: string[]): Promise<number> {
   const repeated = firstRepeated(specs.map((spec) => spec.name));
   if (repeated !== undefined) throw new UsageError(`Two evals are called "${repeated}"`);
 
+  const casesOf = (spec: EvalDefinition) => (flags.case === undefined ? spec.cases : casesMatching(spec, flags.case));
+  const wanted = specs.map((spec) => ({ name: spec.name, cases: casesOf(spec).map(({ id }) => id) })).filter(({ cases }) => cases.length > 0);
+  const report = (text: string) => {
+    if (!flags.markdown) return;
+    // Other steps of the job write there too.
+    const write = flags.markdown === process.env.GITHUB_STEP_SUMMARY ? appendFileSync : writeFileSync;
+    write(flags.markdown, text);
+  };
+  const found =
+    flags.compare &&
+    (await firstBaseline(flags.compare, wanted, flags.model ?? 'production', server).catch((error) => {
+      report(failedReport(messageOf(error)));
+      throw error;
+    }));
+  const saved = found?.run;
+  const baseline = found && described(found.run, found.from);
+  // Everything that is not here was left out on purpose when only a part was asked for.
+  const removed = path || flags.case ? [] : (saved?.results ?? []).map(({ name }) => name).filter((name) => !specs.some((spec) => spec.name === name));
+  if (baseline) print(`Comparing with ${baseline}`);
+  const reported: ReportedEval[] = [];
+  const worse: string[] = [];
+
   const judge = flags['no-judge'] ? undefined : config.judge?.(flags['judge-model']);
   const reporters = [consoleReporter()];
   if (!flags.local) reporters.push(...(config.reporters ?? []));
@@ -128,15 +213,15 @@ async function run(args: string[]): Promise<number> {
   let kept: string | undefined;
 
   for (const spec of specs) {
-    const cases = flags.case === undefined ? spec.cases : casesMatching(spec, flags.case);
+    const cases = casesOf(spec);
     if (cases.length === 0) {
-      console.log(`${spec.name}: no case matches "${flags.case}"`);
+      print(`${spec.name}: no case matches "${flags.case?.join('" or "')}"`);
       continue;
     }
 
     const result = await runEval(
       { ...spec, cases },
-      { runs, modelId: flags.model, judge, reporters }
+      { runs, modelId: flags.model, judge, reporters, redact: config.redact, prices: config.prices }
     );
     results.push(result);
     // After each one, so that a later crash costs only what had not run.
@@ -146,28 +231,61 @@ async function run(args: string[]): Promise<number> {
       } catch (error) {
         // Nobody asked for this file, so a full or read-only disk must not cost the run.
         keep = false;
-        console.error(`Could not save the run: ${messageOf(error)}`);
+        printError(`Could not save the run: ${messageOf(error)}`);
       }
     }
     if (flags.out) writeRun(flags.out, info, results);
 
-    for (const error of result.reporterErrors) console.error(`${spec.name}: a reporter failed: ${error}`);
+    for (const error of result.reporterErrors) printError(`${spec.name}: a reporter failed: ${error}`);
 
-    if (saved) {
-      const before = saved.find((earlier) => earlier.name === result.name);
-      const lines = before
-        ? comparisonLines(result.name, compareResults(before, result))
-        : [`${result.name}: not in ${flags.compare}`];
-      console.log(lines.join('\n'));
+    const before = saved?.results.find((earlier) => earlier.name === result.name);
+    const comparison = before && compareResults(before, result);
+    if (comparison && flags.case) comparison.removed = [];
+    reported.push({ result, comparison });
+    if (!saved) continue;
+    if (!comparison) {
+      print(`${result.name}: not in ${baseline}`);
+      continue;
+    }
+    print(comparisonLines(result.name, comparison).join('\n'));
+    if (!noWorse) continue;
+    worse.push(...regressions(result.name, comparison, flags['allow-removed']));
+    if (!comparison.canTell && comparison.ran.after > 0) {
+      printError(`${result.name}: too few repeats to tell a drop from chance, so --no-worse cannot catch one. Use --runs 5 for both`);
+    } else if (!comparison.steady && comparison.ran.after > 0) {
+      printError(`${result.name}: with fewer than 5 repeats, --no-worse can miss a single case that broke. Use --runs 5 for both`);
     }
   }
 
   const saves = results.length > 0 ? [kept, flags.out].filter((file) => file !== undefined) : [];
-  if (saves.length > 0) console.log(`Saved to ${saves.join(' and ')}`);
+  if (saves.length > 0) print(`Saved to ${saves.join(' and ')}`);
 
-  if (gate === undefined) return 0;
-  const failures = gateFailures(results, gate);
-  console.log(failures.length > 0 ? `Gate failed:\n  ${failures.join('\n  ')}` : 'Gate passed.');
+  let link: string | undefined;
+  if (server && !flags.local && results.length > 0) {
+    if (info.ci && !info.git?.branch) printError('The branch is not known, so this run cannot be found with --compare server:<branch>. Set WRONGTURN_BRANCH');
+    try {
+      link = await sendRun(server, serialiseRun(info, results));
+      print(`Sent to ${link}${info.git?.dirty ? '\n  With uncommitted changes, so --compare server:<branch> will not use it' : ''}`);
+    } catch (error) {
+      // The model calls are paid for, and the gate must not depend on the server.
+      printError(`Could not send the run: ${messageOf(error)}`);
+      if (kept) printError(`Try again with: wrongturn send ${kept}`);
+    }
+  }
+
+  const gated = gate !== undefined || noWorse;
+  const failures = gate === undefined ? [] : gateFailures(results, gate);
+  if (noWorse && !reported.some(({ comparison }) => comparison)) failures.push('nothing in common with the saved run');
+  failures.push(...worse);
+  if (removed.length > 0) print(`Evals in the saved run and not here: ${removed.join(', ')}`);
+  if (noWorse && !flags['allow-removed']) failures.push(...removed.map((name) => `${name}: was in the saved run, and is not here. Use --allow-removed if that is meant`));
+
+  report(markdownReport({ evals: reported, removed, failures: gated ? failures : undefined, baseline, link }));
+
+  if (!gated) return 0;
+  const look = reported.flatMap(({ result, comparison }) => (comparison?.suspects ?? []).map((suspect) => `${result.name} / ${suspect}`));
+  if (noWorse && look.length > 0) print(`Look at these. They could be chance, and could be real:\n  ${look.join('\n  ')}`);
+  print(failures.length > 0 ? `Gate failed:\n  ${failures.join('\n  ')}` : 'Gate passed.');
   return failures.length > 0 ? 1 : 0;
 }
 
@@ -202,12 +320,12 @@ async function replay(args: string[]): Promise<number> {
   const compared = result.rows.filter((row) => row.differs !== undefined);
   const differing = compared.filter((row) => row.differs);
 
-  console.log(`${spec.name}: ${result.rows.length} items, model ${result.model}`);
+  print(`${spec.name}: ${result.rows.length} items, model ${result.model}`);
   if (compared.length > 0) {
-    console.log(`  differs from before on ${differing.length} of ${compared.length}`);
+    print(`  differs from before on ${differing.length} of ${compared.length}`);
   }
-  if (failed.length > 0) console.log(`  ${failed.length} failed, first: ${failed[0]!.error}`);
-  console.log(
+  if (failed.length > 0) print(`  ${failed.length} failed, first: ${failed[0]!.error}`);
+  print(
     `  ${toLabel} rows to label in ${csv}\n` +
       `  Fill in "human" with one of: ${result.labels.join(', ')}. Then:\n` +
       `  wrongturn report ${csv}`
@@ -224,8 +342,33 @@ function report(args: string[]): number {
   const labels = reportLabels(result, csv);
   if (labels.labelled === 0) throw new UsageError(`No row of ${csvPath} has a "human" label yet`);
 
-  console.log(reportLines(labels, result.threshold?.current).join('\n'));
+  print(reportLines(labels, result.threshold?.current).join('\n'));
   return 0;
+}
+
+async function send(args: string[]): Promise<number> {
+  const { positionals: files } = parseArgs({ args, allowPositionals: true, options: {} });
+  if (files.length === 0) throw new UsageError('send needs the path of a saved run');
+  const server = destination();
+  if (!server) throw new UsageError('Set WRONGTURN_URL and WRONGTURN_API_KEY to send runs');
+
+  // All of them before the first is sent.
+  const runs = files.map((file) => ({ file, run: readSaved(file) }));
+  for (const { file, run } of runs) {
+    if (!run.id) throw new UsageError(`${file} was saved before runs had an id, so it cannot be sent`);
+  }
+  const { redact } = await loadConfig();
+  let failed = 0;
+  for (const { file, run } of runs) {
+    try {
+      const sent = redact ? { ...run, results: redactResults(run.results, redact) } : run;
+      print(`${file}: ${await sendRun(server, JSON.stringify(sent))}`);
+    } catch (error) {
+      failed += 1;
+      printError(`${file}: ${messageOf(error)}`);
+    }
+  }
+  return failed > 0 ? 1 : 0;
 }
 
 async function view(args: string[]): Promise<never> {
@@ -237,7 +380,7 @@ async function view(args: string[]): Promise<never> {
   if (positionals.length > 0) throw new UsageError(`view takes no path, got: ${positionals.join(' ')}`);
 
   const url = await startView(positiveInteger('--port', flags.port));
-  console.log(`Saved runs: ${url}\nPress Ctrl+C to stop.`);
+  print(`Saved runs: ${url}\nPress Ctrl+C to stop.`);
   if (!flags['no-open'] && process.stdout.isTTY) openBrowser(url);
 
   // Until Ctrl+C.
@@ -253,9 +396,9 @@ function init(args: string[]): number {
   if (positionals.length > 0) throw new UsageError(`init takes no path, got: ${positionals.join(' ')}`);
 
   for (const { path, outcome } of writeSkillPointers(process.cwd(), flags.dir)) {
-    console.log(`  ${outcome.padEnd(9)}  ${path}${outcome === 'kept' ? ' (not ours, left alone)' : ''}`);
+    print(`  ${outcome.padEnd(9)}  ${path}${outcome === 'kept' ? ' (not ours, left alone)' : ''}`);
   }
-  console.log(
+  print(
     '\nCommit these. Then ask your coding agent: "add evals to my agent".\n' +
       'If it was already open, start a new session so that it sees them.'
   );
@@ -270,11 +413,12 @@ async function main(): Promise<number> {
 
   if (command === 'init') return init(args);
   if (command === 'run') return run(args);
+  if (command === 'send') return send(args);
   if (command === 'view') return view(args);
   if (command === 'replay') return replay(args);
   if (command === 'report') return report(args);
 
-  console.log(USAGE);
+  print(USAGE);
   return command === undefined || command === 'help' || command === '--help' ? 0 : 2;
 }
 
@@ -284,7 +428,7 @@ try {
   const isUsage =
     error instanceof UsageError ||
     (error instanceof TypeError && 'code' in error && String(error.code).startsWith('ERR_PARSE_ARGS'));
-  console.error(isUsage ? `${(error as Error).message}\n\n${USAGE}` : error);
+  printError(isUsage ? `${(error as Error).message}\nSee wrongturn --help` : error);
   process.exitCode = isUsage ? 2 : 1;
 }
 

@@ -22,9 +22,34 @@ export interface TokenUsage {
   outputTokens: number;
 }
 
+/** A node of a graph that ran, for agents that are graphs. Scorers do not count it as a call. */
+export interface GraphNode {
+  name: string;
+  /** How many tool calls were started before it. This is its place on the path. */
+  afterCalls: number;
+  /** 1-based: the model round-trip it started in. */
+  step: number;
+  output?: unknown;
+  error?: string;
+  durationMs?: number;
+}
+
+/** A stop on the path: a tool call, or a graph node. */
+export type PathStop = Omit<ToolCall, 'id' | 'input'> & { id?: string; input?: unknown; kind?: 'node' };
+
+/** What went to the model in one round-trip that had not gone before. */
+export interface Sent {
+  /** 1-based, like a call's. */
+  step: number;
+  messages: { role: string; content: unknown }[];
+}
+
 /** Everything one agent loop did. A driver's output usually extends it. */
 export interface AgentTrace {
   toolCalls: ToolCall[];
+  nodes?: GraphNode[];
+  /** What the model read, as it read it: the instructions, the messages, and tool results after any shortening. */
+  sent?: Sent[];
   /** The reply of the final step. */
   text: string;
   steps: number;
@@ -109,10 +134,13 @@ export interface Unjudged {
 export interface RunTrace {
   steps: number;
   tools: string[];
-  /** The same calls in full: what each was sent, and what came back. */
-  calls?: ToolCall[];
+  /** The same calls in full, and between them the graph nodes that ran. */
+  calls?: PathStop[];
+  sent?: Sent[];
   usage?: TokenUsage;
   modelId?: string;
+  /** In dollars, when the config has a price for the model. */
+  cost?: number;
 }
 
 export interface CaseRun {

@@ -60,7 +60,8 @@ it('lists the runs newest first, and one bad file does not hide the others', asy
   expect(unreadable).toEqual(['broken.json']);
 
   const compared = JSON.parse((await get(`/api/compare?before=${first}&after=${second}`)).body);
-  expect(compared[0].changes).toMatchObject([{ caseId: 'refund', scorer: 'Holds', before: 1, after: 0 }]);
+  expect(compared.after.evals[0].failedCases).toBe(1);
+  expect(compared.evals[0].changes).toMatchObject([{ caseId: 'refund', scorer: 'Holds', before: 1, after: 0 }]);
   expect(JSON.parse((await get(`/api/run?id=${first}`)).body).results[0].name).toBe('shop');
 });
 

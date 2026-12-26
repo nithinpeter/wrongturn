@@ -12,6 +12,7 @@ import type { AgentTrace } from 'wrongturn';
 - `error` is set, and `output` is not, when a call threw or its input was rejected. **Find out how the harness reports a failed tool.** Many turn it into ordinary text such as `Error executing tool: ...`, and then the driver has to recognise that text.
 - `finishReason` is `'stop'` when the agent finished with a reply, and `'tool-calls'` when it ran out of steps. Map the provider's words to these.
 - `usage` is left out for a scripted model.
+- When the agent throws, throw its error on with what happened until then: `throw Object.assign(error, { trace })`. The run keeps its path.
 - `structuredClone` inputs, outputs and state that the run may still change.
 
 Record from what the SDK or the harness reports. Do not write a second loop: that is a copy of the harness.
@@ -19,7 +20,7 @@ Record from what the SDK or the harness reports. Do not write a second loop: tha
 | The project uses | Record from | Script the model with |
 |---|---|---|
 | [Vercel AI SDK 7](#vercel-ai-sdk) | `runAgent` in `wrongturn/ai-sdk` | `MockLanguageModelV4` in `ai/test` |
-| [LangChain, LangGraph](#langchain-and-langgraph) | the messages in the final state | `fakeModel` in `@langchain/core/testing` |
+| [LangChain, LangGraph](#langchain-and-langgraph) | `recordRun` in `wrongturn/langchain` | `fakeModel` in `@langchain/core/testing` |
 | [OpenAI Agents SDK](#openai-agents-sdk) | `rawResponses` and `newItems` | an object with the SDK's `Model` interface |
 | [Claude Agent SDK](#claude-agent-sdk) | the messages of `query` | a local server in the place of the API |
 | [Mastra](#mastra) | `steps` of the result of `agent.generate` | `MastraLanguageModelV2Mock` in `@mastra/core/test-utils/llm-mock` |
@@ -49,38 +50,20 @@ It takes what `generateText` takes. This needs `ai` 7. On an older version, buil
 
 ## LangChain and LangGraph
 
+Works with any runnable of LangChain.js 1 or LangGraph.js 1. It listens through callbacks, so it also records what leaves nothing in the final state: every model call, tool and graph node.
+
 ```ts
-import { AIMessage, type BaseMessage, ToolMessage } from '@langchain/core/messages';
-import type { AgentTrace, ToolCall } from 'wrongturn';
+import { recordRun } from 'wrongturn/langchain';
 
-/** Change this to how the project words a failed tool, if it does not set `status`. */
-const FAILED = /^Error( executing tool)?:/;
-
-export function traceOfMessages(messages: BaseMessage[]): AgentTrace {
-  const toolCalls: ToolCall[] = [];
-  let steps = 0;
-  let last: AIMessage | undefined;
-
-  for (const message of messages) {
-    if (message instanceof AIMessage) {
-      steps += 1;
-      last = message;
-      for (const { id, name, args } of message.tool_calls ?? []) {
-        toolCalls.push({ id: id ?? `${steps}-${name}`, step: steps, name, input: structuredClone(args) });
-      }
-    } else if (message instanceof ToolMessage) {
-      const call = toolCalls.find(({ id }) => id === message.tool_call_id);
-      if (call && (message.status === 'error' || FAILED.test(message.text))) call.error = message.text;
-      else if (call) call.output = message.text;
-    }
-  }
-
-  const finishReason = last?.tool_calls?.length ? 'tool-calls' : 'stop';
-  return { toolCalls, text: last?.text ?? '', steps, finishReason, timedOut: false };
+async task(input, { modelId }) {
+  const graph = buildGraph({ model: chatModel(modelId ?? PRODUCTION_MODEL), ...standIns });
+  return recordRun((config) => graph.invoke({ messages: [input] }, config), { timeout: 60_000 });
 }
 ```
 
-Model calls that do not end up in `messages`, such as a router, are not in `steps`.
+Merge `config` into the project's own if it passes one. `result` holds what `invoke` returned, and `nodes` the graph nodes it passed. `createJudge({ model, modelId })` makes a judge from a chat model.
+
+Find out how the project reports a failed tool. A `ToolMessage` with `status: 'error'` and a throw are recorded as errors; a tool that returns `"Error: ..."` as ordinary text is not, so check its output yourself.
 
 Script the model with `fakeModel`. `model.calls` holds the messages of every call, so you can check what the model was sent:
 
@@ -92,6 +75,39 @@ const model = fakeModel()
   .respondWithTools([{ name: 'lookUp', args: { id: 'A-1' } }])
   .respond(new AIMessage('It shipped on Monday.'));
 ```
+
+`fakeModel` gives one answer to every `withStructuredOutput`. When a graph asks for several, keep the real chat model and script what the provider answers. Your prompts, schemas and parsing then all run:
+
+```ts
+import { ChatOpenAI } from '@langchain/openai';
+
+type Reply = string | { name: string; args: object }[];
+
+/** `sent` collects the requests. */
+function scriptedFetch(replies: Reply[], sent: unknown[] = []): typeof fetch {
+  let next = 0;
+  return async (_url, init) => {
+    sent.push(JSON.parse(String(init?.body)));
+    const reply = replies[next++];
+    if (reply === undefined) throw new Error(`The script has only ${replies.length} replies`);
+    const calls = typeof reply === 'string' ? undefined : reply.map(({ name, args }, index) => ({
+      id: `call-${next}-${index}`,
+      type: 'function',
+      function: { name, arguments: JSON.stringify(args) },
+    }));
+    const message = { role: 'assistant', content: calls ? null : reply, tool_calls: calls };
+    return Response.json({ id: 'x', object: 'chat.completion', model: 'scripted', choices: [{ index: 0, message, finish_reason: calls ? 'tool_calls' : 'stop' }] });
+  };
+}
+
+const model = new ChatOpenAI({
+  model: 'gpt-5.4',
+  apiKey: 'none',
+  configuration: { fetch: scriptedFetch([[{ name: 'category', args: { category: 'News' } }], '{"tone":"dry"}', 'Done.']) },
+});
+```
+
+With `method: 'functionCalling'` the answer is a call with the `name` you gave the schema. Otherwise it is JSON as text.
 
 An interrupt needs a checkpointer and a loop in the driver, with a new `MemorySaver` for each run:
 
@@ -278,6 +294,18 @@ export function scriptedModel(replies: Reply[], sent: unknown[] = []): MastraLan
   });
 }
 ```
+
+With a real model, `step.request.body` is what went to the provider, as text or as an object. Record its messages as `sent` to see in `wrongturn view` what the model read. The shape is the provider's. For one that takes `messages`:
+
+```ts
+const sent = result.steps.map((step, index) => {
+  const body = step.request?.body as any;
+  const { messages = [] } = typeof body === 'string' ? JSON.parse(body) : (body ?? {});
+  return { step: index + 1, messages: messages.map(({ role, content }: any) => ({ role, content })) };
+});
+```
+
+The mock comes without types. Under `strict`, add a file with `declare module '@mastra/core/test-utils/llm-mock';`.
 
 The model knows a tool by its key in the agent's `tools`, not by its `id`. Set `MASTRA_TELEMETRY_DISABLED=1`.
 

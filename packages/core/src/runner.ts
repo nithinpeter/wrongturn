@@ -1,7 +1,9 @@
-import { type EvalDefinition, requireCount } from './define.js';
+import { type EvalDefinition, type Price, requireCount } from './define.js';
 import { messageOf } from './message-of.js';
 import { isAgentTrace, traceOf } from './trace.js';
+import { type Redact, redactCase, redactRun } from './redact.js';
 import type {
+  AgentTrace,
   CaseResult,
   CaseRun,
   EvalCase,
@@ -19,6 +21,10 @@ export interface RunOptions {
   modelId?: string;
   judge?: Judge;
   reporters?: Reporter[];
+  /** By model id. */
+  prices?: Record<string, Price>;
+  /** Changes every text of a run after it is scored, before anything reports or saves it. */
+  redact?: Redact;
 }
 
 /** Works through `items` with at most `limit` in flight, keeping their order. */
@@ -86,6 +92,15 @@ function traceFor(spec: EvalDefinition, output: unknown): RunTrace | undefined {
   return isAgentTrace(output) ? traceOf(output) : undefined;
 }
 
+/**
+ * What the agent did before the task threw, when the error carries it as
+ * `trace`. An agent that refuses by throwing is worth reading too.
+ */
+function traceOn(error: unknown): AgentTrace | undefined {
+  const trace = typeof error === 'object' && error !== null && 'trace' in error ? error.trace : undefined;
+  return isAgentTrace(trace) ? trace : undefined;
+}
+
 async function runCase(
   spec: EvalDefinition,
   evalCase: EvalCase<unknown, unknown>,
@@ -99,6 +114,8 @@ async function runCase(
     caseRun.output = await spec.task(evalCase.input, { caseId: evalCase.id, modelId, run });
   } catch (error) {
     caseRun.error = messageOf(error);
+    const until = traceOn(error);
+    if (until) Object.assign(caseRun, { output: { ...until, sent: undefined }, trace: traceOf(until) });
   }
   caseRun.durationMs = Math.round(performance.now() - startedAt);
   if (caseRun.error !== undefined) return caseRun;
@@ -120,8 +137,23 @@ async function runCase(
     else unjudged.push(result);
   }
   if (unjudged.length > 0) caseRun.unjudged = unjudged;
+  // The trace has it too, and it is the largest part of a run.
+  if (caseRun.trace?.sent && isAgentTrace(caseRun.output) && caseRun.output.sent) {
+    const { sent: _sent, ...output } = caseRun.output;
+    caseRun.output = output;
+  }
 
   return caseRun;
+}
+
+/** Undefined without a price: a guess would look like a measurement. */
+function costOf({ usage, modelId }: RunTrace, prices: RunOptions['prices'], asked: string | undefined): number | undefined {
+  // The provider may answer with a dated name, such as `gpt-5.4-2026-03-05`.
+  const price = prices?.[modelId ?? ''] ?? prices?.[asked ?? ''];
+  if (!usage || !price) return undefined;
+  const { input, output, cachedInput = input } = price;
+  const cached = usage.cachedInputTokens ?? 0;
+  return ((usage.inputTokens - cached) * input + cached * cachedInput + usage.outputTokens * output) / 1_000_000;
 }
 
 /** The part of `provider/model` before the slash. */
@@ -171,19 +203,24 @@ export async function runEval(
     }
   }
 
+  const { redact } = options;
   const cases = await pool(spec.cases, spec.concurrency ?? 4, async (evalCase) => {
-    const result: CaseResult = {
+    const plain: CaseResult = {
       id: evalCase.id,
       category: evalCase.category,
       input: evalCase.input,
       expected: evalCase.expected,
       runs: [],
     };
+    const result = redact ? redactCase(plain, redact) : plain;
 
     // One after another: providers can answer identical requests in flight
     // together identically, and then a repeat measures nothing.
     for (let run = 0; run < runs; run++) {
-      const caseRun = await runCase(spec, evalCase, run, options);
+      const inFull = await runCase(spec, evalCase, run, options);
+      const cost = inFull.trace && costOf(inFull.trace, options.prices, options.modelId);
+      if (cost !== undefined) inFull.trace!.cost = cost;
+      const caseRun = redact ? redactRun(inFull, redact) : inFull;
       result.runs.push(caseRun);
       await report((reporter) => reporter.onRun?.(spec.name, result, caseRun));
     }

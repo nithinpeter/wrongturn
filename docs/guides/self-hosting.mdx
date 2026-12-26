@@ -1,0 +1,116 @@
+---
+title: Self-hosting
+description: Run your own server, so that a team and CI share one history of runs.
+---
+
+`wrongturn view` shows the runs on your machine. A server keeps the runs of everyone, and of CI, in one place. You need it only when you want to share them.
+
+It is one container and a Postgres database. It is new: expect it to change between versions.
+
+## Start one
+
+With Docker, from a clone of [the repository](https://github.com/nithinpeter/wrongturn):
+
+```bash
+cd packages/server
+cp .env.example .env   # fill in both passwords
+docker compose up --build --detach
+```
+
+Open `http://localhost:4747` and sign in. Compose listens on that machine only. Before you open it to others, put a proxy with HTTPS in front, such as Caddy: the password and the runs travel over that connection.
+
+## Send runs to it
+
+Create a project, then an API key in its settings. The page shows two lines to copy into `.env`, or into your CI's secrets:
+
+```bash
+WRONGTURN_URL=https://evals.example.com
+WRONGTURN_API_KEY=wt_...
+```
+
+Every `wrongturn run` is then sent as well as saved, and prints a link you can share. The list shows who ran it, from git's `user.name` or the GitHub user who started the job. If the server does not answer, the run and the gate still finish, unless the gate compares with a run on it: see [CI](./ci.mdx) for a fallback. `--local` keeps a run to yourself.
+
+To send runs you made before, or one that did not get through:
+
+```bash
+npx wrongturn send .wrongturn/runs/*.json
+```
+
+**Runs hold inputs and replies.** Check what is in them before you send them, above all from production data. [`redact`](../reference/cli.mdx) takes out what you tell it to, before anything leaves the machine.
+
+## Without Docker
+
+With Node 22.18+, pnpm, and a Postgres you already have:
+
+```bash
+pnpm install && pnpm --filter wrongturn build && pnpm --filter wrongturn-server build
+export DATABASE_URL=postgres://user:password@localhost:5432/wrongturn
+export WRONGTURN_PASSWORD='at least 12 characters'
+HOST=127.0.0.1 pnpm --filter wrongturn-server start
+```
+
+The database must exist. `HOST` keeps it to that machine; without it, it listens on every address.
+
+## Anywhere else
+
+Any service that runs a container and can reach Postgres will do. Build the image from the root of the repository with `docker build -f packages/server/Dockerfile .`, and set:
+
+| Variable | |
+|---|---|
+| `DATABASE_URL` | `postgres://user:password@host:5432/wrongturn`. Special characters in the password must be percent-encoded |
+| `WRONGTURN_PASSWORD` | What people sign in with. At least 12 characters |
+| `HOST` | The address to listen on. Default all of them |
+| `PORT` | Default 4747. Most services set it themselves |
+| `TRUSTED_PROXIES` | How many proxies stand in front. See [The log](#the-log) |
+
+The server creates its tables when it starts. It keeps nothing on disk, so you can replace the container or run several. `/healthz` answers 200 when it can reach the database.
+
+## Signing in with company accounts
+
+Works with any provider that speaks OpenID Connect, such as Google, Okta, Entra ID and Keycloak. Register a web application there with the redirect address `https://evals.example.com/login/callback`, and set:
+
+| Variable | |
+|---|---|
+| `OIDC_ISSUER` | Such as `https://accounts.google.com` or `https://acme.okta.com` |
+| `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` | From the application |
+| `PUBLIC_URL` | Where people reach the server: `https://evals.example.com` |
+| `WRONGTURN_ADMINS` | Email addresses that manage every project and see the activity, separated by commas |
+| `OIDC_GROUPS_CLAIM` | Such as `groups`: lets you add a group of your provider as a member, or as an admin, by `group:name`. Some providers also need `OIDC_SCOPES=groups` |
+| `WRONGTURN_DOMAINS` | Such as `acme.com`: everyone there may sign in and make projects |
+
+Each person then sees only the projects they are a member of. Whoever makes a project manages it, and adds others in its settings: a person, or everyone at `@acme.com`. Members can view; managers can also change settings, make keys and delete.
+
+`WRONGTURN_PASSWORD` is optional here. If you set it, it is a way in for an admin when the provider is down. A session lasts 12 hours, and groups are read at sign-in. Someone who is removed from a project loses it at once. Someone whose company account is closed can use an open session until it ends, or until an admin ends it under `/activity`.
+
+The server trusts the email address the provider sends, unless the provider says it is not verified. Use a provider in which people cannot choose their own address: with Entra ID, the issuer of your own tenant, not `common`.
+
+## Who can do what
+
+| | |
+|---|---|
+| API key | Sends runs to its project. Reads them only if you ticked that: CI needs it for `--compare server:main`. Can expire. See [CI](./ci.mdx) for keys that make baselines |
+| Member | Sees the runs of a project |
+| Manager | Also members, keys, and deleting a run or the project |
+| Admin, or the password without company accounts | Everything in every project, and `/activity`: sign-ins, who changed or deleted what, and signing someone out |
+
+A run cannot be changed once it is there, only deleted.
+
+## The log
+
+The server writes a line of JSON to its output for every sign-in, refusal, change, sent run and **read**, for your log collector:
+
+```json
+{"time":"2027-01-08T09:12:44.120Z","who":"maya@acme.com","project":"support","what":"read run 2027-01-08T08-01-12.402Z-6f1c2a","address":"10.0.4.17"}
+```
+
+It never holds inputs or replies. `/activity` shows the latest of them without the reads. Behind a proxy, set `TRUSTED_PROXIES` to how many there are, usually 1: otherwise every address is the proxy's, and 20 wrong passwords a minute from anyone hold up everyone.
+
+## Look after it
+
+- **Back up the database.** Everything is in it, unencrypted by the server: use a database with encryption at rest.
+- **To delete old runs**, set `KEEP_RUNS_DAYS=90`. It counts from the day a run arrived, and also deletes the run you compare with once that is too old. One run can be deleted in the settings of its project.
+- **To upgrade**, back up, pull the repository and build again. The tables are brought up to date at the next start. There is no way back but the backup: an older server refuses to start on newer tables.
+- **To restore**, start with an empty database, load the backup, and start the server. For example `pg_dump --format=custom "$DATABASE_URL" > backup.dump`, and `pg_restore --no-owner --dbname "$DATABASE_URL" backup.dump`. Runs, members, keys and sessions are all in it.
+- **To sign someone out**, use `/activity`. Changing `WRONGTURN_PASSWORD` ends every session that was opened with it.
+- **How much it takes**: a run of up to 10 MB, or 50 MB before compression. It works on one run at a time, and needs 1 GB of memory for the largest. There is no limit on how many runs a key sends.
+- **What it connects to**: the database, and your provider when someone signs in. It sends nothing anywhere else.

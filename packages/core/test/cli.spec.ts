@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -20,9 +21,13 @@ const SUPPORT = resolve(CORE, '../../examples/support-agent');
 const TRIAGE = resolve(CORE, '../../examples/ticket-triage');
 
 function cliIn(cwd: string, ...args: string[]) {
+  return cliWith({}, cwd, ...args);
+}
+
+function cliWith(env: Record<string, string>, cwd: string, ...args: string[]) {
   const { status, stdout, stderr } = spawnSync('node', [BIN, ...args], {
     cwd,
-    env: { ...process.env, OPENROUTER_API_KEY: '' },
+    env: { ...process.env, OPENROUTER_API_KEY: '', WRONGTURN_URL: '', WRONGTURN_API_KEY: '', ...env },
     encoding: 'utf8',
     timeout: 20_000,
   });
@@ -124,6 +129,55 @@ it('finishes the run and the gate when the history cannot be written', () => {
   expect(output).toContain('Could not save the run');
 });
 
+it('finishes the run and the gate when the server does not answer, and says how to send it later', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  // Nothing listens on port 1.
+  const server = { WRONGTURN_URL: 'http://127.0.0.1:1', WRONGTURN_API_KEY: 'wt_x' };
+  const { status, output } = cliWith(server, root, 'run', '--gate');
+  expect(status).toBe(0);
+  expect(output).toContain('Could not send the run');
+  expect(output).toContain('Try again with: wrongturn send .wrongturn/runs/');
+  expect(cliWith(server, root, 'run', '--local').output).not.toContain('Could not send');
+});
+
+it('saves the pull request a run is for, and its own commit rather than the merge', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  for (const args of [['init'], ['add', '.'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-m', 'x']]) {
+    spawnSync('git', args, { cwd: root });
+  }
+  writeFileSync(join(root, 'event.json'), JSON.stringify({ pull_request: { number: 7, head: { sha: 'abc123' } } }));
+  const github = {
+    CI: 'true',
+    GITHUB_ACTOR: 'maya',
+    GITHUB_EVENT_PATH: join(root, 'event.json'),
+    GITHUB_SERVER_URL: 'https://github.com',
+    GITHUB_REPOSITORY: 'acme/shop',
+    GITHUB_RUN_ID: '42',
+  };
+  cliWith(github, root, 'run');
+  expect(JSON.parse(readFileSync(historyOf(root)[0]!, 'utf8'))).toMatchObject({
+    by: 'maya',
+    ci: true,
+    pr: 7,
+    job: 'https://github.com/acme/shop/actions/runs/42',
+    git: { commit: 'abc123' },
+  });
+});
+
+it('prints one line for each run that cannot be sent', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  cliIn(root, 'run', '--out', 'run.json');
+  const { status, output } = cliWith({ WRONGTURN_URL: 'http://127.0.0.1:1', WRONGTURN_API_KEY: 'wt_x' }, root, 'send', 'run.json');
+  expect(status).toBe(1);
+  expect(output).toContain('run.json: ');
+  expect(output).not.toContain('    at ');
+});
+
+it('says so when only half of the server is set', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  expect(cliWith({ WRONGTURN_URL: 'http://127.0.0.1:1' }, root, 'run')).toMatchObject({ status: 2 });
+});
+
 it('says what to do without a key, and fails the gate', () => {
   const { status, output } = cli('run', '--case', 'off topic', '--gate');
   expect(status).toBe(1);
@@ -152,6 +206,90 @@ it('filters on the id or the category, ignoring case', () => {
   const root = project({ 'a.eval.ts': evalNamed('a') });
   expect(cliIn(root, 'run', '--case', 'EVEN').output).toContain('a: 1 cases');
   expect(cliIn(root, 'run', '--case', 'one').output).toContain('a: 1 cases');
+});
+
+it('fails when a check fell since the last run by more than chance explains', () => {
+  const root = project({
+    'a.eval.ts': `
+      import { check, defineEval, fraction } from 'wrongturn';
+      export default defineEval({
+        name: 'a', cases: [{ id: 'one', input: 1, expected: {} }, { id: 'two', input: 1, expected: {} }], task: async () => 0,
+        scorers: [check('Share', () => fraction(Number(process.env.SHARE), 10, 'some'))],
+      });`,
+  });
+  const withShare = (share: string, ...flags: string[]) => cliWith({ SHARE: share }, root, 'run', ...flags);
+  expect(withShare('10', '--compare', 'last')).toMatchObject({ status: 2 });
+  withShare('10', '--runs', '5');
+  // Neither covers what is being run, so neither is "last".
+  withShare('0', '--case', 'one');
+  withShare('0', '--model', 'other');
+
+  const flags = ['--no-save', '--compare', 'last', '--no-worse'];
+  expect(withShare('10', ...flags, '--runs', '5')).toMatchObject({ status: 0 });
+  const worse = withShare('0', ...flags, '--runs', '5', '--markdown', 'report.md');
+  expect(worse.status).toBe(1);
+  expect(worse.output).toContain('a / Share: 100% → 0%');
+  expect(readFileSync(join(root, 'report.md'), 'utf8')).toContain('- **one** / Share: 100% → 0%. 5 of 5 fell short. `some`');
+
+  expect(withShare('0', '--no-worse')).toMatchObject({ status: 2 });
+});
+
+it('says when there are too few repeats to tell', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  cliIn(root, 'run');
+  expect(cliIn(root, 'run', '--compare', 'last', '--no-worse').output).toContain('too few repeats');
+});
+
+it('compares a filtered run with the last one that has its cases', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  cliIn(root, 'run', '--case', 'one');
+  expect(cliIn(root, 'run', '--case', 'one', '--compare', 'last')).toMatchObject({ status: 0 });
+  expect(cliIn(root, 'run', '--case', 'even', '--compare', 'last')).toMatchObject({ status: 2 });
+});
+
+it('does not let a case or an eval disappear', () => {
+  const both = { 'a.eval.ts': evalNamed('a'), 'b.eval.ts': evalNamed('b') };
+  const root = project(both);
+  cliIn(root, 'run', '--runs', '5', '--out', 'all.json');
+  rmSync(join(root, 'evals/b.eval.ts'));
+  writeFileSync(join(root, 'evals/a.eval.ts'), evalNamed('a').replace(/id: 'one'/, "id: 'renamed'"));
+
+  const flags = ['--runs', '5', '--compare', 'all.json', '--no-worse', '--markdown', 'report.md'];
+  const gone = cliIn(root, 'run', ...flags);
+  expect(gone.status).toBe(1);
+  expect(gone.output).toContain('a / one: was in the saved run');
+  expect(gone.output).toContain('b: was in the saved run');
+  expect(readFileSync(join(root, 'report.md'), 'utf8')).toMatch(/not now:\*\* b[\s\S]*not now:\*\* one/);
+  expect(cliIn(root, 'run', ...flags, '--allow-removed').status).toBe(0);
+  // Asked for a part, so the rest is not missing.
+  expect(cliIn(root, 'run', 'a', ...flags, '--case', 'even').status).toBe(0);
+});
+
+it('falls back on another baseline when the server is down', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  cliIn(root, 'run', '--out', 'base.json');
+  const down = { WRONGTURN_URL: 'http://127.0.0.1:9', WRONGTURN_API_KEY: 'k' };
+  const alone = cliWith(down, root, 'run', '--compare', 'server:main');
+  expect(alone).toMatchObject({ status: 2 });
+  expect(alone.output).toContain('http://127.0.0.1:9 did not answer');
+  const both = cliWith(down, root, 'run', '--compare', 'server:main', '--compare', 'base.json');
+  expect(both).toMatchObject({ status: 0 });
+  expect(both.output).toContain('Trying base.json');
+});
+
+it('takes several filters', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  expect(cliIn(root, 'run', '--case', 'one', '--case', 'even').output).toContain('a: 2 cases');
+});
+
+it('prints and sends although the eval silences the console and stubs fetch', () => {
+  const stubs = `console.log = () => {}; console.error = () => {};
+    globalThis.fetch = () => { throw new Error('not stubbed'); };`;
+  const root = project({ 'a.eval.ts': stubs + evalNamed('a') });
+  const { output } = cliWith({ WRONGTURN_URL: 'http://127.0.0.1:1', WRONGTURN_API_KEY: 'wt_x' }, root, 'run');
+  expect(output).toContain('a: 2 cases');
+  expect(output).toContain('Could not send the run');
+  expect(output).not.toContain('not stubbed');
 });
 
 it('loads every eval before it runs one', () => {

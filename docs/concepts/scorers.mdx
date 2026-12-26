@@ -30,7 +30,7 @@ Each of these reads the one field of the case's expectation it is named after an
 
 | Scorer and field | Fails when |
 |---|---|
-| `calls` | A call is missing, repeated, carries extra keys, or fails its `check`. `times` or `atLeast` says how many it should be |
+| `calls` | A call is missing, repeated, carries extra keys, or fails its `check`. `times` or `atLeast` says how many it should be. `check(input)` returns what is wrong as text, or `null` when it is right |
 | `neverCalls` | The tool was called, even if it refused or never finished |
 | `maxCalls` | A tool was called more than its budget |
 | `maxSteps` | The loop took more round-trips |

@@ -241,3 +241,59 @@ it('tells the task which case and repeat it is running', async () => {
     { caseId: 'one', modelId: 'scripted', run: 1 },
   ]);
 });
+
+it('keeps what the agent did before the task threw', async () => {
+  const trace = { toolCalls: [{ id: '1', step: 1, name: 'lookUp', input: {}, output: 'none' }], text: '', steps: 1, finishReason: null, timedOut: false };
+  const result = await runEval(
+    defineEval({
+      name: 'refuses',
+      cases: [{ id: 'a', input: '', expected: undefined }],
+      task: () => {
+        throw Object.assign(new Error('guard refused'), { trace });
+      },
+      scorers: [check('Any', () => pass('yes'))],
+    })
+  );
+  expect(result.cases[0]!.runs[0]).toMatchObject({ error: 'guard refused', scores: [], trace: { tools: ['lookUp'] } });
+});
+
+it('redacts every text after scoring, and before a reporter sees it', async () => {
+  const seen: unknown[] = [];
+  const result = await runEval(
+    defineEval({
+      name: 'private',
+      cases: [{ id: 'a', input: { mail: 'maya@acme.com' }, expected: ['maya@acme.com'] }],
+      task: async (input: { mail: string }) => ({
+        toolCalls: [{ id: '1', step: 1, name: 'send', input, output: { [input.mail]: 4111111111111111 } }],
+        text: `Sent to ${input.mail}`, steps: 1, finishReason: 'stop', timedOut: false,
+      }),
+      scorers: [check<{ mail: string }, { text: string }>('Sent', ({ output }) => (output.text.includes('maya@acme.com') ? pass(`to maya@acme.com`) : pass('lost')))],
+    }),
+    { redact: (text) => text.replaceAll('maya@acme.com', '[mail]').replace('4111111111111111', '[card]'), reporters: [{ onRun: (...args) => void seen.push(structuredClone(args)) }] }
+  );
+  expect(result.cases[0]!.runs[0]!.scores[0]!.reason).toBe('to [mail]');
+  expect(JSON.stringify([result, seen])).not.toMatch(/maya@acme.com|4111/);
+  expect(JSON.stringify(result)).toContain('Sent to [mail]');
+});
+
+it('adds up what the runs cost, and only for models with a price', async () => {
+  const run = (modelId: string) =>
+    runEval(
+      defineEval({
+        name: 'priced', cases: named('a', 'b'), scorers: [],
+        task: async () => ({
+          toolCalls: [], text: '', steps: 1, finishReason: 'stop', timedOut: false, modelId,
+          usage: { inputTokens: 1_000_000, cachedInputTokens: 500_000, outputTokens: 100_000 },
+        }),
+      }),
+      { prices: { 'acme/one': { input: 2, cachedInput: 1, output: 10 } } }
+    );
+  const { cost, mean } = summarise((await run('acme/one')).cases);
+  expect([cost, mean.cost]).toEqual([5, 2.5]);
+  expect(summarise((await run('acme/two')).cases).cost).toBeUndefined();
+});
+
+it('says once that every run failed', async () => {
+  const result = await runEval(defineEval({ name: 'down', cases: named('a', 'b'), task: () => Promise.reject(new Error('overloaded')), scorers: [], runs: 5 }));
+  expect(gateFailures([result], 1)).toEqual(['down: all 10 runs failed. overloaded']);
+});

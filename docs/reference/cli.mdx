@@ -23,24 +23,47 @@ Runs every `*.eval.ts` under `evals/`, or under `evals/<path>`. The path can als
 
 | Flag | |
 |---|---|
-| `--case <text>` | Only cases whose id or category contains it, ignoring case |
+| `--case <text>` | Only cases whose id or category contains it, ignoring case. Repeat it for more |
 | `--runs <n>` | Repeat each case, one after another. Overrides the eval's `runs` |
 | `--model <id>` | Passed to the task as `modelId`. Without it the task gets undefined and uses production's model |
 | `--judge-model <id>` | Passed to the config's `judge` |
 | `--no-judge` | Leave judge scorers out |
-| `--local` | Leave the configured reporters out |
+| `--local` | Leave the configured reporters out, and do not send the run |
 | `--no-save` | Do not add this run to `.wrongturn/runs/` |
 | `--out <file>` | Also save the run to this file |
-| `--compare <file>` | Show what moved since a saved run |
+| `--compare <file>` | Show what moved since a saved run. `last` is the newest in `.wrongturn/runs/` with the same evals, cases and model. `server:main` is the newest of branch `main` on [your server](../guides/self-hosting.mdx). Repeat it to fall back on another when the first cannot be read |
+| `--no-worse` | With `--compare`: exit 1 when a check fell by more than chance explains, a case no longer runs, or one is gone. See [CI](../guides/ci.mdx) |
+| `--allow-removed` | With `--no-worse`: cases and evals of the saved run may be gone |
+| `--markdown <file>` | Write a report for a pull request |
 | `--gate [share]` | Exit 1 when a check's mean is below the share (default 1), a run failed, or an eval had no check that scored |
 
 Every eval file is loaded before the first one runs, so a broken file costs no model calls.
 
 ### Saved runs
 
-Each run is saved to `.wrongturn/runs/<id>.json`, after each eval. The file holds every input, output, tool call and score, with the flags, the commit, the branch, and whether there were uncommitted changes.
+Each run is saved to `.wrongturn/runs/<id>.json`, after each eval. The file holds every input, output, tool call and score, with the flags, git's `user.name`, the commit, the branch, and whether there were uncommitted changes.
 
 **It can hold customer data.** The directory ignores itself in git, but the files stay on your disk until you delete them. Turn saving off with `--no-save`, or with `save: false` in the config. `--out` still writes its file.
+
+To keep them without what is private, give the config a `redact` function. It gets every text of a run: inputs, expectations, replies, what calls sent and returned, reasons and errors. It runs after scoring, and before the console, the file, the server and the reporters see any of it:
+
+```ts
+export default defineConfig({
+  redact: (text) => text.replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]').replace(/\b\d{16}\b/g, '[card]'),
+});
+```
+
+`wrongturn send` applies it as well, so it also covers runs you saved before you had it. Numbers and the names of fields are given to it as text. It does not change case ids and categories, and replays do not use it. It finds only what you tell it to look for, so made-up data in the cases is still the safer choice.
+
+When `WRONGTURN_URL` and `WRONGTURN_API_KEY` are set, the run is also sent to [your server](../guides/self-hosting.mdx).
+
+## send
+
+```bash
+wrongturn send <file...>
+```
+
+Sends saved runs to the server in `WRONGTURN_URL`. Sending the same one again does no harm. The server never changes a run it has. Exits 1 if any did not get through.
 
 ## view
 
@@ -48,7 +71,7 @@ Each run is saved to `.wrongturn/runs/<id>.json`, after each eval. The file hold
 wrongturn view [--port <n>] [--no-open]
 ```
 
-Opens the saved runs in a browser. Each run lists its cases, worst first, with the reasons they fell short. A case shows its repeats side by side: the reply, and every tool call with what was sent and returned. When some repeats passed and others did not, it marks the call at which a failing one left the path of one that passed. Tick two runs to compare them.
+Opens the saved runs in a browser. Each run lists its cases, worst first, with the reasons they fell short. A case shows its repeats side by side: the reply, and every tool call with what was sent and returned. When some repeats passed and others did not, it marks the call at which a failing one left the path of one that passed. Tick two runs to compare them. Choose an eval to see its scores over time.
 
 That mark is a place to start reading, not a verdict: it compares only the names of the tools, in order.
 
