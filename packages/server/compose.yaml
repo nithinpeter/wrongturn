@@ -1,10 +1,12 @@
 # The server and its database on one machine. See docs/guides/self-hosting.mdx.
 #   cp .env.example .env    then fill in both passwords
-#   docker compose up --build --detach
+#   docker compose up --detach
+# From a clone, add --build to run the code you have.
 name: wrongturn
 
 services:
   server:
+    image: ghcr.io/nithinpeter/wrongturn-server:${WRONGTURN_VERSION:-latest}
     build:
       context: ../..
       dockerfile: packages/server/Dockerfile

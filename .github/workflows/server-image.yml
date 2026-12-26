@@ -35,6 +35,15 @@ jobs:
           echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> .env
           docker compose up --build --detach --wait --wait-timeout 120
           curl --fail --silent --show-error http://127.0.0.1:4747/healthz
+      - name: Start the published one, as the guide does
+        run: |
+          mkdir "$RUNNER_TEMP/empty" && cp packages/server/compose.yaml packages/server/.env "$RUNNER_TEMP/empty"
+          docker compose --project-directory packages/server --file packages/server/compose.yaml down --volumes
+          docker image rm ghcr.io/nithinpeter/wrongturn-server:latest
+          cd "$RUNNER_TEMP/empty"
+          docker compose up --detach --wait --wait-timeout 120
+          curl --fail --silent --show-error http://127.0.0.1:4747/healthz
+          docker buildx imagetools inspect ghcr.io/nithinpeter/wrongturn-server:latest --format '{{ json .SBOM }}' | head -c 300
       - name: What it logged
         if: failure()
         working-directory: packages/server
