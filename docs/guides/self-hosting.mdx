@@ -54,7 +54,7 @@ The database must exist. `HOST` keeps it to that machine; without it, it listens
 
 ## Anywhere else
 
-Any service that runs a container and can reach Postgres will do. The image is `ghcr.io/nithinpeter/wrongturn-server`, for amd64 and arm64. `0.5.0` never changes, `0.5` gets the fixes of 0.5, and `latest` is the newest release. It has the same version as the `wrongturn` package.
+Any service that runs a container and can reach Postgres will do. The image is `ghcr.io/nithinpeter/wrongturn-server`, for amd64 and arm64. `0.5.0` never changes, `0.5` is the newest 0.5, and `latest` is the newest release. It has the same version as the `wrongturn` package.
 
 To see what is in it and how it was built, use `docker buildx imagetools inspect ghcr.io/nithinpeter/wrongturn-server:latest --format '{{ json .SBOM }}'`, or `.Provenance`. To build your own, run `docker build -f packages/server/Dockerfile .` at the root of the repository.
 
