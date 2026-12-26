@@ -2,6 +2,33 @@
 
 What changed for people who use `wrongturn`. The [releases](https://github.com/nithinpeter/wrongturn/releases) have the same notes.
 
+## 0.5.1
+
+**New**
+
+- `recordedAgent` runs an agent object, such as a `ToolLoopAgent`, on a recording.
+- `inOrder` answers a tool from a recording whatever it asks for, which a search needs.
+- The report for a pull request names the cases that got better, and shows what new cases, changed cases and new checks score.
+- The server keeps a run you choose when it deletes old ones. The tables are upgraded when it starts.
+
+**Security**
+
+- A small upload, sent with a valid API key, could take all the memory of the server and stop it. **If you host 0.4.0 or 0.5.0, upgrade.** Many slow readers of large runs could do the same.
+- Refused uploads are in the log. Wrong passwords no longer push everything else off the activity page.
+- The server image is signed.
+
+**Fixed**
+
+- `--no-worse` missed a check that did not apply to a case before and now always fails there.
+- `wrongturn record` reads what Mastra stores, and refuses a conversation it finds nothing in.
+- `redact` lost a value when two field names became the same.
+- `wrongturn record` read a call as failed when a database had stored `errorText: null` for it.
+- A run in which everything failed is never what others are compared with, and `wrongturn run` exits 1 for it.
+- With `--no-worse`, a case whose input or expectation changed is not compared, and `--allow-removed` also covers checks.
+- `--markdown` also writes a report when an eval file cannot be loaded.
+- Scores over time on the server leave out runs with uncommitted changes.
+- `calls` says when more calls of a tool were made and failed.
+
 ## 0.5.0
 
 **New**

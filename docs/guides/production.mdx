@@ -7,7 +7,7 @@ The best cases are turns that went wrong for real. A conversation already holds 
 
 ## 1. Get the messages
 
-Export the conversation from where you keep it, such as your database or your tracing tool, as JSON. It reads the messages of the AI SDK, OpenAI, Anthropic and LangChain, as a list or as the `messages` of an object.
+Export the conversation from where you keep it, such as your database or your tracing tool, as JSON. It reads the messages of the AI SDK, OpenAI, Anthropic, LangChain and Mastra, as a list or as the `messages` of an object.
 
 If you keep nothing yet, store what you send and what comes back. With the AI SDK that is `[...messages, ...result.responseMessages]`.
 
@@ -17,9 +17,11 @@ If you keep nothing yet, store what you send and what comes back. With the AI SD
 npx wrongturn record conversation.json --out evals/support/recordings/late-refund.json
 ```
 
+A recording holds the messages, not other state such as the settings of the user or the fields of a graph. Give those to the harness in the driver.
+
 It takes the last message of the user, everything before it, and the tool calls and the reply that followed. `--turn 2` takes the user's second message. System messages are left out, because the eval should run the prompt you have today.
 
-**The file holds what a customer wrote.** With a [`redact`](../reference/cli.mdx) function in the config, it goes over the messages, calls and reply first. Read the file before you commit it either way.
+**The file holds what a customer wrote.** With a [`redact`](../reference/cli.mdx) function in the config, it goes over the messages, calls and reply first. Read the file before you commit it either way: `redact` finds only what you tell it to, and results can hold fields the model never saw.
 
 ## 3. Make it a case
 
@@ -52,6 +54,14 @@ export async function run(input: Recording): Promise<AgentTrace> {
 }
 ```
 
+If your harness is an agent object, such as the SDK's `ToolLoopAgent`, `recordedAgent` does the same for it and leaves the agent itself as it is:
+
+```ts
+return runAgent(recordedAgent(agent, input), { messages: input.messages as ModelMessage[] });
+```
+
+**If your agent chooses its tools at each step**, it may put the real ones back. Stand in where it chooses them, and look at the first run in `wrongturn view`: every result should be one from the recording.
+
 Give these cases an eval of their own if your other cases use [fixtures](./fixtures.mdx). Then run it, and see it fail before you fix anything.
 
 `messages` are in the format they were recorded in. If you store the messages of a page, convert them as your route does, with `convertToModelMessages`.
@@ -60,7 +70,13 @@ Give these cases an eval of their own if your other cases use [fixtures](./fixtu
 
 It will: that is what you are fixing. A call with the same name and input gets the recorded answer. Any other fails with `Not in the recording: findOrder({"id":"FK-2"})`. The agent reads that as a failed tool, and [`cleanCalls`](../concepts/scorers.mdx) reports it, so you never score an answer that was made up.
 
-Three options let more through:
+**A search is worded differently every time.** Name such tools in `inOrder`, and their calls get the recorded results one after the other, whatever they ask for:
+
+```ts
+recordedTools(harness.tools, input, { inOrder: ['searchWeb'] });
+```
+
+Three more options let other calls through:
 
 ```ts
 recordedTools(harness.tools, input, {

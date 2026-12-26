@@ -88,8 +88,10 @@ function addPart(said: Said, part: Fields): void {
     if (!isFields(call) || call.toolCallId === undefined) return;
     const id = call.toolCallId;
     said.calls.push({ id, name: call.toolName ?? type.slice('tool-'.length), input: call.input ?? call.args });
-    if (call.errorText !== undefined) said.results.push({ id, error: call.errorText });
-    else if (call.output !== undefined || call.result !== undefined) said.results.push({ id, output: call.output ?? call.result });
+    // The state decides: a database gives back null for what was never set.
+    const { state } = call;
+    if (state === 'output-error' || state === 'output-denied') said.results.push({ id, error: call.errorText ?? call.approval?.reason ?? (state === 'output-denied' ? 'denied' : 'failed') });
+    else if (state === 'output-available' || state === 'result') said.results.push({ id, output: call.output ?? call.result ?? null });
   }
 }
 
@@ -99,6 +101,11 @@ const textOf = (content: unknown): string =>
 /** Text blocks as one text. Anything else as it is. */
 const plain = (content: unknown): unknown =>
   Array.isArray(content) && content.every((part) => isFields(part) && part.type === 'text') ? textOf(content) : content;
+
+/** What a page shows: `parts` of the message, or in what Mastra stores, of its `content`. */
+function pageParts(message: Fields): unknown[] | undefined {
+  return [message.parts, message.content?.parts].find(Array.isArray);
+}
 
 function saidIn(raw: unknown): Said {
   const said: Said = { role: undefined, text: '', calls: [], results: [] };
@@ -115,7 +122,7 @@ function saidIn(raw: unknown): Said {
     return said;
   }
 
-  const parts = Array.isArray(message.parts) ? message.parts : message.content;
+  const parts = pageParts(message) ?? message.content;
   if (typeof parts === 'string') said.text = parts;
   else if (Array.isArray(parts)) for (const part of parts) if (isFields(part)) addPart(said, part);
 
@@ -133,15 +140,16 @@ const isTurn = ({ role, results }: Said): boolean => role === 'user' && results.
 /**
  * Takes one turn out of a conversation: messages of the AI SDK, OpenAI,
  * Anthropic or LangChain, as a list or as the `messages` of an object.
- * `turn` counts the user's messages from 1. Without it, the last.
+ * `turn` counts the user's messages from 1. Without it, the last. `outputs`
+ * says what the results are, where the messages do not show it.
  */
-export function recordingOf(conversation: unknown, turn?: number): Recording {
+export function recordingOf(conversation: unknown, turn?: number, outputs?: Recording['outputs']): Recording {
   const raw = isFields(conversation) ? conversation.messages : conversation;
   if (!Array.isArray(raw)) throw new UsageError('Expected a list of messages, or an object with "messages"');
 
   const all = raw.map((message) => ({ message, said: saidIn(message) }));
   const turns = all.flatMap(({ said }, index) => (isTurn(said) ? [index] : []));
-  if (turns.length === 0) throw new UsageError('No message of a user in it. It reads messages of the AI SDK, OpenAI, Anthropic and LangChain');
+  if (turns.length === 0) throw new UsageError('No message of a user in it. It reads messages of the AI SDK, OpenAI, Anthropic, LangChain and Mastra');
   const at = turn === undefined ? turns.length - 1 : turn - 1;
   const start = turns[at];
   if (start === undefined) throw new UsageError(`There is no turn ${turn}: the user wrote ${turns.length} message(s)`);
@@ -156,13 +164,17 @@ export function recordingOf(conversation: unknown, turn?: number): Recording {
       return { name, input, ...(result && (result.error !== undefined ? { error: result.error } : { output: result.output })) };
     });
 
+  const reply = answer.findLast(({ said }) => said.role === 'assistant' && said.text.trim())?.said.text ?? '';
+  // Better than a recording that looks like an agent that did nothing.
+  if (calls.length === 0 && reply === '') throw new UsageError(`Found neither a call nor a reply in the ${answer.length} message(s) after it. It reads messages of the AI SDK, OpenAI, Anthropic, LangChain and Mastra`);
+
   return {
     version: VERSION,
     messages: all.slice(0, start + 1).filter(({ said }) => said.role !== 'system').map(({ message }) => message),
     calls,
-    reply: answer.findLast(({ said }) => said.role === 'assistant' && said.text.trim())?.said.text ?? '',
+    reply,
     // The page's messages keep what a tool returned. All others, what the model was given.
-    outputs: answer.some(({ message }) => Array.isArray(message.parts)) ? 'returned' : 'read',
+    outputs: outputs ?? (answer.some(({ message }) => pageParts(message)) ? 'returned' : 'read'),
   };
 }
 
@@ -178,6 +190,11 @@ export function readRecording(file: string | URL): Recording {
 export interface AnswerOptions {
   /** Whether a call now asks for the same as a recorded one. By default its input has to be equal. */
   same?: (name: string, recorded: any, now: any) => boolean;
+  /**
+   * Tools whose calls get the recorded answers in order, whatever they ask for.
+   * For a search: a model words it differently every time.
+   */
+  inOrder?: readonly string[];
   /** Answers calls that were not recorded, from your fixtures for example. By default they fail. */
   otherwise?: (name: string, input: any) => unknown;
 }
@@ -195,12 +212,14 @@ function canonical(value: unknown): string {
  */
 export function recordedAnswers(
   { calls }: Pick<Recording, 'calls'>,
-  { same = (_name, recorded, now) => canonical(recorded) === canonical(now), otherwise }: AnswerOptions = {}
+  { same = (_name, recorded, now) => canonical(recorded) === canonical(now), inOrder = [], otherwise }: AnswerOptions = {}
 ): (name: string, input: unknown) => unknown {
   const given = new Set<RecordedCall>();
   return (name, input) => {
-    const matching = calls.filter((call) => call.name === name && same(name, call.input, input));
-    const call = matching.find((one) => !given.has(one)) ?? matching.at(-1);
+    const ofTool = calls.filter((call) => call.name === name);
+    const matching = ofTool.filter((call) => same(name, call.input, input));
+    const next = (from: RecordedCall[]) => from.find((one) => !given.has(one)) ?? from.at(-1);
+    const call = next(matching) ?? (inOrder.includes(name) ? next(ofTool) : undefined);
     if (!call) {
       if (otherwise) return otherwise(name, input);
       throw new Error(`Not in the recording: ${name}(${canonical(input).slice(0, 300)})`);
@@ -211,6 +230,19 @@ export function recordedAnswers(
     // A copy, because the harness may change what it gets.
     return structuredClone(call.output);
   };
+}
+
+/**
+ * An agent object, such as the AI SDK's `ToolLoopAgent`, with its tools
+ * answering from the recording. The agent itself is not changed.
+ */
+export function recordedAgent<Agent extends object>(agent: Agent, recording: Pick<Recording, 'calls' | 'outputs'>, options?: RecordedToolsOptions): Agent {
+  const { settings } = agent as { settings?: { tools?: object } };
+  // Without this, the real tools would run and nobody would notice.
+  if (!settings?.tools) throw new Error('recordedAgent cannot find the tools of this agent. Give it recordedTools where you build it');
+  return Object.create(agent, {
+    settings: { value: { ...settings, tools: recordedTools(settings.tools, recording, options) } },
+  }) as Agent;
 }
 
 export interface RecordedToolsOptions extends AnswerOptions {

@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { consoleReporter } from '../src/console.js';
 import { check, defineEval, fail, fraction, judged, pass } from '../src/define.js';
+import { redacted } from '../src/redact.js';
 import { runEval } from '../src/runner.js';
 import { gateFailures, summarise } from '../src/summary.js';
 import type { Judge } from '../src/types.js';
@@ -296,4 +297,9 @@ it('adds up what the runs cost, and only for models with a price', async () => {
 it('says once that every run failed', async () => {
   const result = await runEval(defineEval({ name: 'down', cases: named('a', 'b'), task: () => Promise.reject(new Error('overloaded')), scorers: [], runs: 5 }));
   expect(gateFailures([result], 1)).toEqual(['down: all 10 runs failed. overloaded']);
+});
+
+it('loses nothing when two field names are redacted to the same', () => {
+  const hide = (text: string) => text.replace(/\S+@\S+/, '[email]');
+  expect(redacted({ 'a@x.com': 1, 'b@x.com': 2, __proto__x: 3 }, hide)).toEqual({ '[email]': 1, '[email] (2)': 2, __proto__x: 3 });
 });

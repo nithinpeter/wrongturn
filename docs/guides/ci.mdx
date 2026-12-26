@@ -46,9 +46,9 @@ A real model rarely passes every check, and a fixed share is hard to pick. Ask t
 wrongturn run --runs 5 --no-judge --compare evals/baseline.json --no-worse
 ```
 
-This exits 1 when a check fell by more than chance explains, when more runs throw than chance explains, when a case no longer runs at all, or when a check no longer scores. It looks at how much the repeats of each case differ among themselves, so one unlucky repeat, or one timeout of the provider, does not block anyone. Smaller drops are shown as "could be chance". A provider that is down for the whole run fails it, in one line.
+This exits 1 when a check fell by more than chance explains, when more runs throw than chance explains, when a case no longer runs at all, when a check no longer scores, or when a check that did not apply to a case before now fails there every time. It looks at how much the repeats of each case differ among themselves, so one unlucky repeat, or one timeout of the provider, does not block anyone. Smaller drops are shown as "could be chance". A provider that is down for the whole run fails it, in one line.
 
-It also exits 1 when a case or an eval of the saved run is gone, because removing the test that fails is the easiest way to pass. When you mean it, add `--allow-removed`. A case whose input or expectation changed is listed and does not fail anything. A scorer that became more lenient cannot be seen from the scores: review `evals/` like code.
+It also exits 1 when a case or an eval of the saved run is gone, because removing the test that fails is the easiest way to pass. When you mean it, add `--allow-removed`. It also covers a check you removed or renamed. A case whose input or expectation changed is listed with what it scores now, and is not compared. Only when every case changed, such as when the input holds today's date, are they compared all the same. A scorer that became more lenient cannot be seen from the scores: review `evals/` like code.
 
 **"Passed" does not mean "no worse".** It means that nothing was found, and few repeats find little. How often it exits 1, from simulating 8 cases with 3 checks that each pass 90% of the time:
 
@@ -68,7 +68,7 @@ The saved run can come from four places:
 
 - **A file in the repository.** Make it with `--out evals/baseline.json` and commit it, if its inputs and replies may be in your repository.
 - **`last`**, the newest run on your machine that has the same evals and cases, on the same model.
-- **`server:main`**, the newest run of branch `main` on [your server](self-hosting.mdx), made without uncommitted changes. Nobody has to update a file. It needs an API key that can read runs, and a job that runs the evals on `main`.
+- **`server:main`**, the newest run of branch `main` on [your server](self-hosting.mdx), made without uncommitted changes. A run in which everything failed, as in an outage, is passed over. Nobody has to update a file. It needs an API key that can read runs, and a job that runs the evals on `main`.
 - **`server:<run id>`**, one run on your server that stays the same. See [Slow decline](#slow-decline).
 
 Repeat `--compare` to fall back on another: with `--compare server:main --compare evals/baseline.json`, a server that is down does not stop anyone. If none can be read, it exits 2 before any model call, and the report says why.
@@ -178,7 +178,7 @@ jobs:
 
 The id of a run is the last part of its address, and the name of its file in `.wrongturn/runs/`. Make that run with 10 repeats too. Without a server, use a file you made with `--out evals/release.json`.
 
-This also notices a provider that changes a model under the same name. The report quotes inputs and replies in part, so leave the issue out of a public repository if those are private. With `KEEP_RUNS_DAYS`, the server deletes this run too when it is old: the job then stops with "has no run", and writes that in the issue.
+This also notices a provider that changes a model under the same name. The report quotes inputs and replies in part, so leave the issue out of a public repository if those are private. If your server deletes old runs with `KEEP_RUNS_DAYS`, choose **Keep run** for this one in the settings of the project.
 
 ### Other CI
 

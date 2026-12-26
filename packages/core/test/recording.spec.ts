@@ -1,11 +1,11 @@
 import { AIMessage, HumanMessage, mapChatMessagesToStoredMessages, SystemMessage, ToolMessage } from '@langchain/core/messages';
-import { generateText, isStepCount, type ModelMessage, tool } from 'ai';
+import { generateText, isStepCount, type ModelMessage, tool, ToolLoopAgent } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { runAgent } from '../src/ai-sdk.js';
-import { recordedAnswers, recordedTools, recordingOf } from '../src/recording.js';
+import { recordedAgent, recordedAnswers, recordedTools, recordingOf } from '../src/recording.js';
 
 type Reply = { text: string } | { tool: string; input: unknown };
 
@@ -96,6 +96,28 @@ it('takes a turn from the messages of the AI SDK, and runs the harness on it wit
   expect(JSON.stringify(trace.sent)).toContain('"Error: too late"');
 });
 
+it('stands in for the tools of an agent object, and leaves the agent as it was', async () => {
+  const { ran, tools } = liveTools();
+  const saying = () => modelSaying({ tool: 'findOrder', input: { id: 'FK-1' } }, { text: 'Hm.' });
+  const agent = new ToolLoopAgent({ model: saying(), tools });
+  const recording = { calls: [{ name: 'findOrder', input: { id: 'FK-1' }, output: 'from then' }], outputs: 'read' as const };
+  const trace = await runAgent(recordedAgent(agent, recording), { messages: [question] });
+  expect(trace.toolCalls).toMatchObject([{ output: 'from then' }]);
+  expect(ran).toEqual([]);
+  expect(agent.tools).toBe(tools);
+  expect(() => recordedAgent({ generate: () => {} }, recording)).toThrow('cannot find the tools');
+});
+
+it('goes by the state of a call, not by columns a database filled with null', () => {
+  const part = { type: 'tool-edit', toolCallId: 'a', input: {}, output: null, errorText: null, state: 'output-available' };
+  const callOf = (change: object) =>
+    recordingOf([{ role: 'user', parts: [{ type: 'text', text: 'Edit' }] }, { role: 'assistant', parts: [{ ...part, ...change }] }]).calls[0];
+  expect(callOf({ output: { ok: true } })).toEqual({ name: 'edit', input: {}, output: { ok: true } });
+  expect(callOf({})).toEqual({ name: 'edit', input: {}, output: null });
+  expect(callOf({ state: 'output-error', errorText: 'locked' })).toEqual({ name: 'edit', input: {}, error: 'locked' });
+  expect(callOf({ state: 'input-available' })).toEqual({ name: 'edit', input: {} });
+});
+
 it('leaves the live tools alone, and answers the rest from fixtures when told to', async () => {
   const { ran, tools } = liveTools();
   const stood = recordedTools(tools, { calls: [], outputs: 'returned' }, { live: ['findOrder'], otherwise: (name) => `fixture for ${name}` });
@@ -149,6 +171,24 @@ it.each<[string, unknown, 'read' | 'returned']>([
   ['LangChain, as JSON', JSON.parse(JSON.stringify(langchain())), 'read'],
   ['LangChain, stored', mapChatMessagesToStoredMessages(langchain()), 'read'],
   [
+    'Mastra stored',
+    [
+      { id: '1', role: 'user', content: { format: 2, parts: [{ type: 'text', text: 'Buy it' }], content: 'Buy it' } },
+      {
+        id: '2',
+        role: 'assistant',
+        content: {
+          format: 2,
+          parts: [
+            { type: 'tool-invocation', toolInvocation: { state: 'result', toolCallId: 'a', toolName: 'search', args: { q: 'kettle', page: 1 }, result: '["a"]' } },
+            { type: 'text', text: 'Bought.' },
+          ],
+        },
+      },
+    ],
+    'returned',
+  ],
+  [
     'AI SDK page',
     [
       { id: '1', role: 'user', parts: [{ type: 'text', text: 'Buy it' }] },
@@ -192,6 +232,8 @@ it('takes the turn that is asked for, with what came before it', () => {
   expect(recordingOf(conversation, 2)).toMatchObject({ messages: conversation.slice(0, 3), reply: 'Second.' });
   expect(() => recordingOf(conversation)).toThrow('Nothing follows message 3');
   expect(() => recordingOf(conversation, 4)).toThrow('There is no turn 4');
+  expect(() => recordingOf([conversation[0], { role: 'assistant', blocks: ['?'] }])).toThrow('neither a call nor a reply');
+  expect(recordingOf(conversation, 1, 'returned').outputs).toBe('returned');
   expect(() => recordingOf({ spans: [] })).toThrow('Expected a list of messages');
   expect(() => recordingOf([{ who: 'me' }])).toThrow('No message of a user');
 });
@@ -208,4 +250,11 @@ it('answers by input, in any order of keys, one answer after the other', () => {
 
   const loose = recordedAnswers({ calls }, { same: (name, then, now) => name === 'search' && then.page === now.page });
   expect(loose('search', { q: 'a kettle', page: 1 })).toEqual(['a']);
+});
+
+it('answers a search in order, however it is worded now', () => {
+  const search = (q: string, output: string) => ({ name: 'search', input: { q }, output });
+  const answer = recordedAnswers({ calls: [search('kettle', 'one'), search('red kettle', 'two')] }, { inOrder: ['search'] });
+  expect(['a red kettle', 'kettle', 'kettles'].map((q) => answer('search', { q }))).toEqual(['one', 'one', 'two']);
+  expect(() => answer('pay', {})).toThrow('Not in the recording');
 });

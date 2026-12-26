@@ -99,3 +99,54 @@ it('points at a large drop in one case that it cannot be sure of', () => {
   expect(regressions('shop', comparison)).toEqual([]);
   expect(comparison.suspects).toEqual(['a / Holds: 100% → 40%']);
 });
+
+it('sees a check fail in a case it did not apply to before', () => {
+  const five = [1, 1, 1, 1, 1];
+  const quiet = (from: EvalResult, id: string) => {
+    for (const run of from.cases.find((one) => one.id === id)!.runs) run.scores = [];
+    return from;
+  };
+  const before = () => quiet(result({ a: five, b: five }, 1), 'a');
+
+  const broke = compareResults(before(), result({ a: [0, 0, 0, 0, 0], b: five }, 1));
+  expect(regressions('shop', broke)).toEqual(['shop / a / Holds: did not apply before, and now 0%']);
+  const mostly = compareResults(before(), result({ a: [0, 0, 0, 0, 1], b: five }, 1));
+  expect(regressions('shop', mostly)).toEqual([]);
+  expect(mostly.suspects).toEqual(['a / Holds: did not apply before, and now 20%']);
+  expect(compareResults(before(), result({ a: five, b: five }, 1)).newlyLow).toEqual([]);
+
+  // No case had this scorer, so it is new.
+  expect(compareResults(quiet(before(), 'b'), result({ a: [0, 0, 0, 0, 0], b: five }, 1)).newlyLow).toEqual([]);
+});
+
+it('does not compare a case that asks for something else now, unless all of them do', () => {
+  const five = [1, 1, 1, 1, 1];
+  const none = [0, 0, 0, 0, 0];
+  const stricter = (...ids: string[]) => {
+    const after = result({ a: none, b: ids.length > 1 ? none : five }, 1);
+    for (const one of after.cases) if (ids.includes(one.id)) one.expected = { more: true };
+    return compareResults(result({ a: five, b: five }, 1), after);
+  };
+  expect(regressions('shop', stricter('a'))).toEqual([]);
+  expect(stricter('a')).toMatchObject({ edited: ['a'], comparedEdited: false, changes: [] });
+  // Such as when the input holds today's date: a gate that then compares nothing would always pass.
+  expect(regressions('shop', stricter('a', 'b'))).toEqual(['shop / Holds: 100% → 0%']);
+});
+
+it('lets a check be renamed when told to', () => {
+  const before = result({ a: [1, 1, 1, 1, 1] }, 1);
+  const after = result({ a: [1, 1, 1, 1, 1] }, 1);
+  for (const run of after.cases[0]!.runs) run.scores[0]!.name = 'IsGood';
+  const comparison = compareResults(before, after);
+  expect(regressions('shop', comparison)).toEqual(['shop / Holds: scored before, and does not now. Use --allow-removed if that is meant']);
+  expect(regressions('shop', comparison, true)).toEqual([]);
+});
+
+it('points at runs that fail a little more often everywhere', () => {
+  const five = () => result({ a: [1, 1, 1, 1, 1], b: [1, 1, 1, 1, 1], c: [1, 1, 1, 1, 1] }, 1);
+  const after = five();
+  for (const one of after.cases) Object.assign(one.runs[0]!, { error: 'boom', scores: [] });
+  const comparison = compareResults(five(), after);
+  expect(regressions('shop', comparison)).toEqual([]);
+  expect(comparison.suspects).toEqual(['100% of all runs finished, and now 80%']);
+});

@@ -15,7 +15,14 @@ function inside(value: unknown, redact: Redact): unknown {
   }
   if (Array.isArray(value)) return value.map((item) => inside(item, redact));
   if (typeof value !== 'object' || value === null) return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [redact(key), inside(item, redact)]));
+  const changed: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value)) {
+    // Two names can become the same one, and neither value may get lost.
+    let name = redact(key);
+    for (let count = 2; Object.hasOwn(changed, name); count++) name = `${redact(key)} (${count})`;
+    Object.defineProperty(changed, name, { value: inside(item, redact), enumerable: true, configurable: true, writable: true });
+  }
+  return changed;
 }
 
 /** As it would be saved, so that no text hides in a class or a getter. */

@@ -113,13 +113,15 @@ export interface NewKey {
 export interface Settings {
   keys: ApiKey[];
   members: Member[];
+  /** Ids of the runs that stay when old ones are deleted. */
+  kept: string[];
   /** Whether people can sign in with an account, so that members mean anything. */
   sso: boolean;
   created?: NewKey;
   error?: string;
 }
 
-export function settingsPage(project: string, { keys, members, sso, created, error }: Settings): string {
+export function settingsPage(project: string, { keys, members, kept, sso, created, error }: Settings): string {
   const shown = created && html`<h2>Your new key</h2>
 <p>Copy it now, because it is not shown again. Put it in <code>.env</code> next to <code>wrongturn.config.ts</code>, or in your CI's secrets:</p>
 <pre>WRONGTURN_URL=${created.origin}
@@ -160,6 +162,14 @@ ${keys.length > 0 && list}
 <button>Create key</button>
 </form>
 ${sso && people}
+<h2>Keep a run</h2>
+<p>A run you compare with every night, with <code>--compare server:&lt;its id&gt;</code>, should stay when the server deletes old ones.</p>
+${kept.length > 0 && html`<table><tbody>${kept.map((id) => html`<tr><td><a href="/p/${project}/run/${id}"><code>${id}</code></a></td>
+<td><form method="post" action="/p/${project}/runs/release"><input type="hidden" name="id" value="${id}"><button class="quiet" aria-label="Stop keeping ${id}">Stop keeping</button></form></td></tr>`)}</tbody></table>`}
+<form class="row" method="post" action="/p/${project}/runs/keep">
+<label>Its id, from the end of its address <input name="id" autocomplete="off" autocapitalize="none" required></label>
+<button>Keep run</button>
+</form>
 <h2>Delete one run</h2>
 <form class="row" method="post" action="/p/${project}/runs/delete">
 <label>Its id, from the end of its address <input name="id" autocomplete="off" autocapitalize="none" required></label>

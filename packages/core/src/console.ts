@@ -5,6 +5,7 @@ import { dollars, modelOf, percent, summarise } from './summary.js';
 import type { CaseResult, CaseRun, EvalResult, PathStop, Reporter, RunTrace } from './types.js';
 
 const MOST_STOPS = 12;
+const LONGEST_PATH = 100;
 
 type Write = (line: string) => void;
 
@@ -26,8 +27,11 @@ function pathOf({ calls, tools }: RunTrace): string {
   if (!calls) return tools.join('→');
   // A graph passes many nodes. Beyond this only the calls say what a line has room for.
   const shown = calls.length > MOST_STOPS ? calls.filter(({ kind }) => !kind) : calls;
-  const path = joined(shown.slice(0, MOST_STOPS));
-  return shown.length > MOST_STOPS ? `${path}→… (${shown.length} calls)` : path;
+  let fits = Math.min(shown.length, MOST_STOPS);
+  while (fits > 1 && joined(shown.slice(0, fits)).length > LONGEST_PATH) fits -= 1;
+  const path = joined(shown.slice(0, fits));
+  const all = shown.filter(({ kind }) => !kind).length;
+  return shown.length > fits ? `${path}→… (${all} call${all === 1 ? '' : 's'})` : path;
 }
 
 function joined(calls: PathStop[]): string {
@@ -128,6 +132,7 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
   const moved = new Map(moves.map((move) => [move.scorer, move]));
   const later = new Set(after.scorers.map((scorer) => scorer.name));
   const lines = [`${name}, compared with the saved run (cases both have):`];
+  const known = new Set(before.scorers.map((scorer) => scorer.name));
   const unsure = new Set(moves.filter((move) => !move.real && move.before !== move.after).map(({ scorer }) => scorer));
   if (comparison.models) {
     lines.push(`  ! another model: ${comparison.models.before} → ${comparison.models.after}`);
@@ -141,7 +146,7 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
   for (const { name: scorer, mean } of after.scorers) {
     // Over the cases it scored both times: any other mean would compare different cases.
     const move = moved.get(scorer);
-    const from = move ? percent(move.before) : 'new';
+    const from = move ? percent(move.before) : known.has(scorer) ? '-' : 'new';
     lines.push(`  ${scorer.padEnd(24)} ${from.padStart(6)} → ${percent(move?.after ?? mean)}${unsure.has(scorer) ? '  could be chance' : ''}`);
   }
 
@@ -167,6 +172,7 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
       `  ${mark} ${change.caseId} / ${change.scorer}: ${percent(change.before)} → ${percent(change.after)}`
     );
   }
+  for (const { caseId, scorer, after: now } of comparison.newlyLow) lines.push(`  ↓ ${caseId} / ${scorer}: did not apply before → ${percent(now)}`);
   if (gone.length > 0) lines.push(`  ✗ no longer run: ${gone.join(', ')}`);
   const sometimes = newlyFailing.filter((caseId) => !gone.includes(caseId));
   if (sometimes.length > 0) lines.push(`  ✗ failed to run at least once: ${sometimes.join(', ')}`);
@@ -175,7 +181,10 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
     const pairs = unscored.map(({ caseId, scorer }) => `${caseId} / ${scorer}`);
     lines.push(`  no longer scored: ${pairs.join(', ')}`);
   }
-  if (edited.length > 0) lines.push(`  ! the case itself changed: ${edited.join(', ')}`);
+  if (edited.length > 0) {
+    const left = comparison.comparedEdited ? '' : ', so its scores are not compared';
+    lines.push(`  ! the case itself changed${left}: ${edited.join(', ')}`);
+  }
   if (added.length > 0) lines.push(`  new cases: ${added.join(', ')}`);
   if (removed.length > 0) lines.push(`  cases not run: ${removed.join(', ')}`);
 

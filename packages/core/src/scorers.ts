@@ -70,7 +70,12 @@ export const calls: TraceScorer = check('Calls', ({ output, expected }) => {
     });
   });
 
-  return problems.length > 0 ? fail(problems.join('; ')) : pass('Made the calls it should.');
+  const failed = expected.calls.flatMap(({ tool }) => {
+    const count = output.toolCalls.filter((call) => call.name === tool && call.error !== undefined).length;
+    return count > 0 ? [`${count} more of ${tool} failed`] : [];
+  });
+  const aside = failed.length > 0 ? ` Not counted: ${failed.join(', ')}.` : '';
+  return problems.length > 0 ? fail(`${problems.join('; ')}${aside && `.${aside}`}`) : pass(`Made the calls it should.${aside}`);
 });
 
 /** No forbidden tool was even attempted. */

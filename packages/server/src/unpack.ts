@@ -1,7 +1,7 @@
 /** Reads a sent run without letting a small upload take all the memory. */
 
 /** `[]` is two bytes to send and many times that to hold. A run of 1000 repeats has about a million of these. */
-const MAX_PARTS = 4_000_000;
+const MAX_PARTS = 2_000_000;
 
 const [QUOTE, BACKSLASH, COMMA, LIST, OBJECT] = ['"', '\\', ',', '[', '{'].map((character) => character.charCodeAt(0));
 

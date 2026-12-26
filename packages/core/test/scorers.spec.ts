@@ -37,7 +37,7 @@ describe('calls', () => {
     expect(await score(scorers.calls, twice, { calls: [{ tool: 'edit', atLeast: 1 }] })).toMatchObject({ score: 1 });
     expect(await score(scorers.calls, twice, { calls: [{ tool: 'edit', atLeast: 3 }] })).toEqual({
       score: 0,
-      reason: 'edit called 2 times, expected at least 3',
+      reason: 'edit called 2 times, expected at least 3. Not counted: 1 more of edit failed.',
     });
   });
 
@@ -52,7 +52,7 @@ describe('calls', () => {
   it('does not count a rejected call as made', async () => {
     const output = trace([{ name: 'edit', error: 'title: Required' }]);
     expect((await score(scorers.calls, output, edit)).reason).toBe(
-      'edit called 0 times, expected 1'
+      'edit called 0 times, expected 1. Not counted: 1 more of edit failed.'
     );
   });
 

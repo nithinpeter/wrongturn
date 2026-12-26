@@ -56,7 +56,15 @@ The database must exist. `HOST` keeps it to that machine; without it, it listens
 
 Any service that runs a container and can reach Postgres will do. The image is `ghcr.io/nithinpeter/wrongturn-server`, for amd64 and arm64. `0.5.0` never changes, `0.5` is the newest 0.5, and `latest` is the newest release. It has the same version as the `wrongturn` package.
 
-To see what is in it and how it was built, use `docker buildx imagetools inspect ghcr.io/nithinpeter/wrongturn-server:latest --format '{{ json .SBOM }}'`, or `.Provenance`. To build your own, run `docker build -f packages/server/Dockerfile .` at the root of the repository.
+To see what is in it and how it was built, use `docker buildx imagetools inspect ghcr.io/nithinpeter/wrongturn-server:latest --format '{{ json .SBOM }}'`, or `.Provenance`. From 0.5.1 on it is signed by the workflow that built it, which you can check with [cosign](https://docs.sigstore.dev):
+
+```bash
+cosign verify ghcr.io/nithinpeter/wrongturn-server:0.5.1 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity https://github.com/nithinpeter/wrongturn/.github/workflows/server-image.yml@refs/tags/v0.5.1
+```
+
+To build your own, run `docker build -f packages/server/Dockerfile .` at the root of the repository.
 
 Set:
 
@@ -119,14 +127,14 @@ The server writes a line of JSON to its output for every sign-in, refusal, chang
 {"time":"2027-01-08T09:12:44.120Z","who":"maya@acme.com","project":"support","what":"read run 2027-01-08T08-01-12.402Z-6f1c2a","address":"10.0.4.17"}
 ```
 
-It never holds inputs or replies. `/activity` shows the latest of them without the reads. Behind a proxy, set `TRUSTED_PROXIES` to how many there are, usually 1: otherwise every address is the proxy's, and 20 wrong passwords a minute from anyone hold up everyone.
+It never holds inputs or replies. `/activity` shows the latest of them without the reads, and a repeated refusal once an hour. Behind a proxy, set `TRUSTED_PROXIES` to how many there are, usually 1: otherwise every address is the proxy's, and 20 wrong passwords a minute from anyone hold up everyone.
 
 ## Look after it
 
 - **Back up the database.** Everything is in it, unencrypted by the server: use a database with encryption at rest.
-- **To delete old runs**, set `KEEP_RUNS_DAYS=90`. It counts from the day a run arrived, and also deletes the run you compare with once that is too old. One run can be deleted in the settings of its project.
+- **To delete old runs**, set `KEEP_RUNS_DAYS=90`. It counts from the day a run arrived. A run you compare with for longer can be kept: choose **Keep run** in the settings of its project. One run can be deleted in the settings of its project.
 - **To upgrade**, back up, then `docker compose pull && docker compose up --detach`, or change the version of the image. Upgrade the server before the package. You can go from any release to the newest in one step, and only the newest gets [fixes](https://github.com/nithinpeter/wrongturn/blob/main/SECURITY.md). The tables are brought up to date at the next start. There is no way back but the backup: an older server refuses to start on newer tables.
 - **To restore**, start with an empty database, load the backup, and start the server. For example `pg_dump --format=custom "$DATABASE_URL" > backup.dump`, and `pg_restore --no-owner --dbname "$DATABASE_URL" backup.dump`. Runs, members, keys and sessions are all in it.
 - **To sign someone out**, use `/activity`. Changing `WRONGTURN_PASSWORD` ends every session that was opened with it.
-- **How much it takes**: a run of up to 10 MB, or 50 MB before compression. It works on one run at a time, and needs 1 GB of memory for the largest. There is no limit on how many runs a key sends.
+- **How much it takes**: a run of up to 10 MB, or 50 MB before compression. It works on one run at a time, and needs 1 GB of memory for the largest. When many large runs are read at once, it answers 503 for a moment. There is no limit on how many runs a key sends.
 - **What it connects to**: the database, and your provider when someone signs in. It sends nothing anywhere else.

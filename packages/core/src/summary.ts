@@ -63,7 +63,8 @@ export function summarise(cases: readonly CaseResult[]): Summary {
   for (const result of cases) {
     for (const [scorer, { kind, scores }] of scoresByScorer(result)) {
       const entry = scorers.get(scorer) ?? { kind, scores: [] };
-      entry.scores.push(...scores);
+      // One by one: as arguments, a few hundred thousand would overflow the stack.
+      for (const score of scores) entry.scores.push(score);
       scorers.set(scorer, entry);
 
       if (new Set(scores).size > 1) {

@@ -33,7 +33,7 @@ Runs every `*.eval.ts` under `evals/`, or under `evals/<path>`. The path can als
 | `--out <file>` | Also save the run to this file |
 | `--compare <file>` | Show what moved since a saved run. `last` is the newest in `.wrongturn/runs/` with the same evals, cases and model. `server:main` is the newest of branch `main` on [your server](../guides/self-hosting.mdx), and `server:<run id>` is that one run. Repeat it to fall back on another when the first cannot be read |
 | `--no-worse` | With `--compare`: exit 1 when a check fell by more than chance explains, a case no longer runs, or one is gone. See [CI](../guides/ci.mdx) |
-| `--allow-removed` | With `--no-worse`: cases and evals of the saved run may be gone |
+| `--allow-removed` | With `--no-worse`: cases, checks and evals of the saved run may be gone |
 | `--markdown <file>` | Write a report for a pull request |
 | `--gate [share]` | Exit 1 when a check's mean is below the share (default 1), a run failed, or an eval had no check that scored |
 
@@ -80,10 +80,10 @@ The page reads `.wrongturn/runs/` in the current directory. It is served from yo
 ## record
 
 ```bash
-wrongturn record <messages.json> --out <file> [--turn <n>]
+wrongturn record <messages.json> --out <file> [--turn <n>] [--outputs returned|read]
 ```
 
-Takes one turn of a conversation that happened, with its tool calls and their results, so that a case can run it again. Without `--turn` it is the user's last message. Applies `redact`. Never writes over a file. See [From production to a case](../guides/production.mdx).
+Takes one turn of a conversation that happened, with its tool calls and their results, so that a case can run it again. Without `--turn` it is the user's last message. Applies `redact`. Never writes over a file. `--outputs` says whether the results in it are what the tools returned, or what the model read after a `toModelOutput`. It is found out by itself, except for the response messages of Mastra, which hold what was `returned`. See [From production to a case](../guides/production.mdx).
 
 ## replay
 
@@ -106,5 +106,5 @@ Scores the rows with a `human` label. Reads `results.json` from the same directo
 | Code | |
 |---|---|
 | 0 | It ran. Without `--gate`, failing scores still exit 0 |
-| 1 | The gate failed, every replay item failed, or something threw |
+| 1 | The gate failed, every run or every replay item failed, or something threw |
 | 2 | The command was wrong: an unknown flag, a bad value, no eval at the path, a `--compare` file it cannot read |

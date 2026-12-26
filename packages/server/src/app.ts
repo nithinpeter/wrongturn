@@ -18,6 +18,9 @@ const MAX_RUN_BYTES = 10_000_000;
 const MAX_UNPACKED_BYTES = 50_000_000;
 const LISTED_RUNS = 500;
 const LISTED_ACTIVITY = 500;
+const MAX_WAITING_BYTES = 150_000_000;
+/** For someone who asked for a run and then takes none of it. */
+const READ_IDLE_MS = 60 * 1000;
 const SSO_ATTEMPT_MS = 10 * 60 * 1000;
 const PASSWORD_SESSION_HOURS = 7 * 24;
 /** Short, so that someone who leaves the company is out within the day. */
@@ -143,9 +146,19 @@ export async function createApp(options: AppOptions): Promise<Server> {
   /** Sessions made with another password than today's are over. */
   const passwordMark = sha256(`${secret} ${options.password ?? ''}`);
 
+  /** What is ready and not yet fetched by whoever asked. Slow readers of large runs would fill the memory with it. */
+  let waiting = 0;
   function sendJson(response: ServerResponse, status: number, body: unknown): void {
+    const bytes = Buffer.from(JSON.stringify(body));
+    if (status === 200 && waiting > 0 && waiting + bytes.length > MAX_WAITING_BYTES) {
+      response.setHeader('retry-after', '5');
+      return sendJson(response, 503, { error: 'Too many large runs are being read at once. Try again in a moment' });
+    }
+    waiting += bytes.length;
+    response.once('close', () => (waiting -= bytes.length));
+    response.setTimeout(READ_IDLE_MS, () => response.destroy());
     response.writeHead(status, { ...PAGE_HEADERS, 'content-type': 'application/json; charset=utf-8' });
-    response.end(JSON.stringify(body));
+    response.end(bytes);
   }
   function sendPage(response: ServerResponse, status: number, body: string, headers: object = FORM_HEADERS): void {
     response.writeHead(status, { ...headers, 'content-type': 'text/html; charset=utf-8' });
@@ -230,12 +243,20 @@ export async function createApp(options: AppOptions): Promise<Server> {
   async function receiveRun(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const project = await projectOfKey(request);
 
-    const body = await readBody(request, MAX_RUN_BYTES);
-    const { id, outcome } = await inTurn(async () => {
-      const run = await unpackRun(body, request.headers['content-encoding']);
-      return { id: run.id, outcome: await store.addRun(project.id, run, project) };
+    const receive = async () => {
+      const body = await readBody(request, MAX_RUN_BYTES);
+      const received = await inTurn(async () => {
+        const run = await unpackRun(body, request.headers['content-encoding']);
+        return { id: run.id, outcome: await store.addRun(project.id, run, project) };
+      });
+      if (received.outcome === 'too large') throw new HttpError(413, 'The run has too many evals, scorers or long names to list');
+      return received;
+    };
+    const { id, outcome } = await receive().catch((error: unknown) => {
+      // Not why in full: that can quote the run.
+      seen(request, `key ${project.key}`, project.name, `was refused a run: ${error instanceof HttpError ? `answered ${error.status}` : 'the server failed'}`);
+      throw error;
     });
-    if (outcome === 'too large') throw new HttpError(413, 'The run has too many evals, scorers or long names to list');
     if (outcome === 'differs') {
       seen(request, `key ${project.key}`, project.name, `was refused a change of the run ${id}`);
       await note(request, `key ${project.key}`, project.name, `was refused: tried to change a run`);
@@ -254,7 +275,9 @@ export async function createApp(options: AppOptions): Promise<Server> {
       return sendPage(response, 429, login(next, 'Too many wrong passwords. Wait a minute and try again.'));
     }
     if (outcome === 'wrong') {
-      await note(request, 'someone', null, `gave a wrong password, from ${address}`);
+      // The log has every one, with its address. The page would hold nothing else after a few hundred.
+      seen(request, 'someone', null, 'gave a wrong password');
+      await store.note('someone', null, 'was refused: gave a wrong password');
       return sendPage(response, 401, login(next, 'That password is not right.'));
     }
     await startSession(request, response, BY_PASSWORD);
@@ -326,6 +349,7 @@ export async function createApp(options: AppOptions): Promise<Server> {
       settingsPage(name, {
         keys: await store.keys(project),
         members: await store.members(project),
+        kept: await store.keptRuns(project),
         sso: sso !== undefined,
         ...extra,
       });
@@ -396,6 +420,15 @@ export async function createApp(options: AppOptions): Promise<Server> {
         return sendPage(response, 400, await settings({ error: 'There is no run with that id, so nothing was deleted.' }));
       }
       await change(`deleted the run ${id}`);
+      return done();
+    }
+    if (path === 'runs/keep' || path === 'runs/release') {
+      const id = (form.get('id') ?? '').trim();
+      const keep = path === 'runs/keep';
+      if (!(await store.keepRun(project, id, keep))) {
+        return sendPage(response, 400, await settings({ error: 'There is no run with that id.' }));
+      }
+      await change(`${keep ? 'keeps' : 'no longer keeps'} the run ${id}`);
       return done();
     }
     if (path === 'delete') {
