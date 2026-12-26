@@ -21,10 +21,10 @@
 body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 Overpass, 'Helvetica Neue', Arial, sans-serif; }
 a { color: inherit; text-underline-offset: .2em; }
 :focus-visible { outline: 2px solid var(--wrong); outline-offset: 2px; }
-header.top { padding: 1rem clamp(1rem, 4vw, 3rem); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: .25rem .6rem; align-items: baseline; }
+header.top { padding: .6rem clamp(1rem, 4vw, 3rem); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: .25rem .6rem; align-items: center; }
 header.top a { text-decoration: none; }
 header.top a:hover { text-decoration: underline; }
-header.top .home { font-weight: 800; font-size: 1.15rem; }
+header.top .home svg { display: block; height: 2.9rem; }
 header.top .end { margin-left: auto; }
 header.top .sep { color: var(--soft); }
 main { padding: 1.5rem clamp(1rem, 4vw, 3rem) 5rem; max-width: 100rem; }
@@ -93,6 +93,7 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--raised);
 </style>
 </head>
 <body>
+<template id="logo"><!-- logo --></template>
 <header class="top" id="top"></header>
 <main id="main" tabindex="-1"></main>
 <script>
@@ -541,7 +542,7 @@ async function render() {
   }
   // A slower page that was left in the meantime.
   if (mine !== latest) return;
-  document.getElementById('top').replaceChildren(...[h('a', { class: 'home', href: project ? '/' : '#/' }, 'wrongturn'),
+  document.getElementById('top').replaceChildren(...[h('a', { class: 'home', href: project ? '/' : '#/' }, document.getElementById('logo').content.cloneNode(true)),
     project && h('span', { class: 'sep' }, '/'), project && h('a', { href: '#/' }, project),
     ...page.crumbs.flatMap(([label, href]) => [h('span', { class: 'sep' }, '/'), href ? h('a', { href }, label) : h('span', null, label)]),
     project && h('a', { class: 'end', href: 'settings' }, 'Settings')].filter(Boolean));

@@ -1,4 +1,6 @@
 /** The pages around the viewer: signing in, projects and their settings. */
+import { LOGO } from 'wrongturn/viewer';
+
 import type { Activity, ApiKey, Member, Project, Session } from './db.js';
 
 class Html {
@@ -23,10 +25,10 @@ const STYLE = `
 body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.5 Overpass, 'Helvetica Neue', Arial, sans-serif; }
 a { color: inherit; text-underline-offset: .2em; }
 :focus-visible { outline: 2px solid var(--wrong); outline-offset: 2px; }
-header { padding: 1rem clamp(1rem, 4vw, 3rem); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: .25rem .6rem; align-items: baseline; }
+header { padding: .6rem clamp(1rem, 4vw, 3rem); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: .25rem .6rem; align-items: center; }
 header a { text-decoration: none; }
 header a:hover { text-decoration: underline; }
-header .home { font-weight: 800; font-size: 1.15rem; }
+header .home svg { display: block; height: 2.9rem; }
 header form { margin: 0 0 0 auto; }
 main { padding: 1.5rem clamp(1rem, 4vw, 3rem) 5rem; max-width: 60rem; }
 h1 { font-size: 1.7rem; line-height: 1.2; margin: 0 0 1rem; }
@@ -64,7 +66,7 @@ function page(title: string, crumbs: Html | undefined, body: Html): string {
 <style>${new Html(STYLE)}</style>
 </head>
 <body>
-<header><a class="home" href="/">wrongturn</a>${crumbs}${crumbs && signOut}</header>
+<header><a class="home" href="/">${new Html(LOGO)}</a>${crumbs}${crumbs && signOut}</header>
 <main>${body}</main>
 </body>
 </html>`.text;

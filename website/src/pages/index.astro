@@ -2,6 +2,8 @@
 import '@fontsource-variable/overpass';
 import '@fontsource-variable/overpass-mono';
 
+import logo from '../assets/logo-dark.svg';
+
 const title = 'wrongturn: offline evals for LLM agents';
 const description =
   'Run the harness you ship, record the path your agent took, and score it with checks that say why.';
@@ -65,7 +67,7 @@ const features = [
 
     <main id="main">
       <header class="hero">
-        <h1><img src="/logo-takes.svg" alt="wrongturn" /></h1>
+        <h1><img src={logo.src} width={logo.width} height={logo.height} alt="wrongturn" /></h1>
         <div class="pitch">
           <p class="claim">Your agent takes a different route every run. Find out where it goes wrong.</p>
           <div class="start">

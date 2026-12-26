@@ -1,8 +1,7 @@
 /**
  * Paints the logo: node scripts/make-logo.mjs. Its output is committed.
  *
- * One word, painted several times. Every take follows a slightly different path
- * and leaves it, in orange, at a different letter: the same input, another run.
+ * One word, and one stroke that leaves it in orange.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -26,24 +25,11 @@ const LETTERS = {
 };
 const WORD = [...'WRONGTURN'];
 
-/** Where a take leaves the word: the letter, the stroke whose end it continues, and the way it goes. */
-const EXITS = {
-  lastN: { letter: 8, stroke: 0, path: [[62, -8], [72, -44], [112, -40], [168, -52]] },
-  firstW: { letter: 0, stroke: 0, path: [[82, -12], [94, -52], [140, -46], [206, -60]] },
-  secondR: { letter: 7, stroke: 1, path: [[54, 106], [76, 136], [118, 130], [178, 122]] },
-  crossT: { letter: 5, stroke: 1, path: [[72, -2], [100, -10], [112, -44], [170, -58]] },
-  firstR: { letter: 1, stroke: 1, path: [[54, 106], [74, 138], [128, 130], [204, 124]] },
-};
+/** Where the way out leaves the word: the letter, the stroke whose end it continues, and where it goes. */
+const EXIT = { letter: 8, stroke: 0, path: [[62, -8], [72, -44], [112, -40], [168, -52]] };
 
 /** `dry` is how much of the brush runs out of paint, `rough` how ragged its edge is. */
-const TAKES = [
-  { seed: 7, exit: 'lastN', width: 15, slant: 0.34, rise: 0.1, wobble: 2.5, dry: 0.45, rough: 1.1 },
-  { seed: 21, exit: 'crossT', width: 11, slant: 0.42, rise: 0.12, wobble: 5, dry: 0.2, rough: 0.7 },
-  { seed: 34, exit: 'firstR', width: 19, slant: 0.24, rise: 0.06, wobble: 4, dry: 0.75, rough: 1.7 },
-  { seed: 55, exit: 'firstW', width: 13, slant: 0.38, rise: 0.09, wobble: 5, dry: 0.9, rough: 1.3 },
-  { seed: 89, exit: 'secondR', width: 17, slant: 0.3, rise: 0.11, wobble: 4, dry: 0.1, rough: 2.2 },
-  { seed: 144, exit: 'lastN', width: 9, slant: 0.46, rise: 0.13, wobble: 6, dry: 0.35, rough: 0.8 },
-];
+const TAKE = { seed: 7, width: 15, slant: 0.34, rise: 0.1, wobble: 2.5, dry: 0.45, rough: 1.1 };
 
 function randomFrom(seed) {
   let state = seed;
@@ -90,6 +76,7 @@ function brush(points, take, random) {
   const line = curve(points);
   const bristles = Math.round(take.width * 0.95);
   const gap = take.width / bristles;
+  const every = take.every ?? 1;
   const paths = [];
 
   for (let b = 0; b < bristles; b++) {
@@ -103,9 +90,10 @@ function brush(points, take, random) {
     const dryTo = dryFrom + line.length * (0.1 + random() * 0.35);
 
     let part = [];
+    const kept = b % every === Math.floor(every / 2);
     for (let i = from; i < to; i++) {
       if (thirsty && i > dryFrom && i < dryTo) {
-        if (part.length > 1) paths.push(toPath(part));
+        if (kept && part.length > 1) paths.push(toPath(part));
         part = [];
         continue;
       }
@@ -115,9 +103,9 @@ function brush(points, take, random) {
       const rough = (random() - 0.5) * take.rough * (0.4 + edge);
       part.push([x + offset * 0.82 + rough, y + offset * 0.57 + rough]);
     }
-    if (part.length > 1) paths.push(toPath(part));
+    if (kept && part.length > 1) paths.push(toPath(part));
   }
-  return { d: paths.join(''), width: (gap * 1.55 * SCALE).toFixed(1) };
+  return { d: paths.join(''), width: (gap * every * 1.55 * SCALE).toFixed(1) };
 }
 
 /** Paints `word` once. */
@@ -179,39 +167,26 @@ const boxOf = (bounds, pad) => [
   bounds[3] - bounds[1] + pad * 2,
 ];
 
-const painted = TAKES.map((take) => paint(WORD, take, EXITS[take.exit]));
-// One box for all of them, so that the word does not jump between takes.
-const shared = painted.reduce(
-  (box, { bounds }) => [
-    Math.min(box[0], bounds[0]),
-    Math.min(box[1], bounds[1]),
-    Math.max(box[2], bounds[2]),
-    Math.max(box[3], bounds[3]),
-  ],
-  [Infinity, Infinity, -Infinity, -Infinity]
-);
-
 mkdirSync(join(root, 'src/assets'), { recursive: true });
 mkdirSync(join(root, 'public'), { recursive: true });
 
 const onDark = { main: PAPER, wrong: ORANGE };
 const onLight = { main: INK, wrong: '#d9540b' };
 
-writeFileSync(
-  join(root, 'public/logo-takes.svg'),
-  svg(
-    boxOf(shared, 14),
-    painted.map((take, i) => `<g class="take" style="--take:${i}">${group(take, onDark)}</g>`).join('')
-  ).replace(
-    '<g fill',
-    `<style>.take{visibility:hidden;animation:take ${(TAKES.length * 0.16).toFixed(2)}s calc(var(--take)*.16s) step-end infinite}@keyframes take{0%{visibility:visible}${(100 / TAKES.length).toFixed(3)}%{visibility:hidden}}@media(prefers-reduced-motion:reduce){.take{animation:none}.take:first-child{visibility:visible}}</style><g fill`
-  )
-);
-
-const still = painted[0];
+const still = paint(WORD, TAKE, EXIT);
 const stillBox = boxOf(still.bounds, 10);
 writeFileSync(join(root, 'src/assets/logo-dark.svg'), svg(stillBox, group(still, onDark)));
 writeFileSync(join(root, 'src/assets/logo-light.svg'), svg(stillBox, group(still, onLight)));
+
+// In the header of the viewer and the server, inside the page: the same strokes with fewer, thicker bristles.
+writeFileSync(
+  resolve(root, '../packages/core/view/logo.svg'),
+  svg(
+    stillBox,
+    group(paint(WORD, { ...TAKE, every: 3 }, EXIT), { main: 'currentColor', wrong: 'var(--wrong)' }),
+    ' role="img" aria-label="wrongturn"'
+  )
+);
 
 // The mark: the W alone, leaving to the right. Few, thick bristles, since it is drawn at 16 pixels.
 const mark = paint(['W'], { seed: 5, width: 27, slant: 0.1, rise: 0, wobble: 0, dry: 0, rough: 0.6 }, {
@@ -236,4 +211,4 @@ await sharp({ create: { width: 1200, height: 630, channels: 3, background: INK }
   .png({ palette: true })
   .toFile(join(root, 'public/og.png'));
 
-console.log(`Painted ${TAKES.length} takes.`);
+console.log('Painted.');
