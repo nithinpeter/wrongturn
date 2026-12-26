@@ -407,6 +407,10 @@ function init(args: string[]): number {
 
 async function main(): Promise<number> {
   const [command, ...args] = process.argv.slice(2);
+  if (args.includes('--help')) {
+    print(USAGE);
+    return 0;
+  }
   if (existsSync('.env')) process.loadEnvFile('.env');
   registerCommonJs();
   registerModules();
