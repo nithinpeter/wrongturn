@@ -64,11 +64,12 @@ A large drop in one case that is not certain is listed under "Look at these", an
 
 So use 5 repeats as the least, more cases for what matters most, and scripted models with `--gate` for what must never break. With 20 cases, a check that falls to 70% everywhere is found 87% of the time at 5 repeats.
 
-The saved run can come from three places:
+The saved run can come from four places:
 
 - **A file in the repository.** Make it with `--out evals/baseline.json` and commit it, if its inputs and replies may be in your repository.
 - **`last`**, the newest run on your machine that has the same evals and cases, on the same model.
 - **`server:main`**, the newest run of branch `main` on [your server](self-hosting.mdx), made without uncommitted changes. Nobody has to update a file. It needs an API key that can read runs, and a job that runs the evals on `main`.
+- **`server:<run id>`**, one run on your server that stays the same. See [Slow decline](#slow-decline).
 
 Repeat `--compare` to fall back on another: with `--compare server:main --compare evals/baseline.json`, a server that is down does not stop anyone. If none can be read, it exits 2 before any model call, and the report says why.
 
@@ -134,17 +135,50 @@ The report quotes inputs and replies in part, through the reasons of the checks.
 
 ### Slow decline
 
-A pull request is compared with the newest `main`. An agent that gets a little worse with every merge can pass each time. So also compare with a run that stays the same, on a schedule, with more repeats:
+A pull request is compared with the newest `main`. An agent that gets a little worse with every merge can pass each time. So also compare with a run that stays the same, on a schedule, with more repeats, and open an issue when it is worse:
 
 ```yaml
+name: Evals, nightly
 on:
   schedule:
     - cron: '0 5 * * 1-5'
-# ...
-      - run: pnpm exec wrongturn run --runs 10 --no-judge --compare evals/release.json --no-worse --markdown report.md
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    env:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      WRONGTURN_URL: ${{ secrets.WRONGTURN_URL }}
+      WRONGTURN_API_KEY: ${{ secrets.WRONGTURN_API_KEY }}
+      # The run you were content with. Change it on purpose, in a pull request.
+      RELEASE: 2026-03-20T10-15-00.000Z-a1b2c3
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec wrongturn run --runs 10 --no-judge --compare "server:$RELEASE" --no-worse --markdown report.md
+      - if: failure() && hashFiles('report.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Evals are worse than the release"
+          open=$(gh issue list --limit 200 --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)
+          if [ -n "$open" ]; then gh issue comment "$open" --body-file report.md
+          else gh issue create --title "$title" --body-file report.md; fi
 ```
 
-Make `evals/release.json` with `--out` when you are content with the agent, and replace it on purpose. This also notices a provider that changes a model under the same name. GitHub sends an email when a scheduled job fails.
+The id of a run is the last part of its address, and the name of its file in `.wrongturn/runs/`. Make that run with 10 repeats too. Without a server, use a file you made with `--out evals/release.json`.
+
+This also notices a provider that changes a model under the same name. The report quotes inputs and replies in part, so leave the issue out of a public repository if those are private. With `KEEP_RUNS_DAYS`, the server deletes this run too when it is old: the job then stops with "has no run", and writes that in the issue.
 
 ### Other CI
 

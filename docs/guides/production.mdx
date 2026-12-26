@@ -1,0 +1,85 @@
+---
+title: From production to a case
+description: Take a conversation that went wrong, and run your agent on it again with the same tool results.
+---
+
+The best cases are turns that went wrong for real. A conversation already holds what a case needs: what the user wrote, and what each tool returned. `wrongturn record` takes one turn out of it.
+
+## 1. Get the messages
+
+Export the conversation from where you keep it, such as your database or your tracing tool, as JSON. It reads the messages of the AI SDK, OpenAI, Anthropic and LangChain, as a list or as the `messages` of an object.
+
+If you keep nothing yet, store what you send and what comes back. With the AI SDK that is `[...messages, ...result.responseMessages]`.
+
+## 2. Record the turn
+
+```bash
+npx wrongturn record conversation.json --out evals/support/recordings/late-refund.json
+```
+
+It takes the last message of the user, everything before it, and the tool calls and the reply that followed. `--turn 2` takes the user's second message. System messages are left out, because the eval should run the prompt you have today.
+
+**The file holds what a customer wrote.** With a [`redact`](../reference/cli.mdx) function in the config, it goes over the messages, calls and reply first. Read the file before you commit it either way.
+
+## 3. Make it a case
+
+The recording is the input. What should have happened is for you to write: the recorded `reply` is what went wrong.
+
+```ts
+import { readRecording } from 'wrongturn/recording';
+
+{
+  id: 'refund outside the window, from a customer',
+  input: readRecording('evals/support/recordings/late-refund.json'),
+  expected: { neverCalls: ['issueRefund'], says: ['30'] },
+}
+```
+
+In the driver, the tools of your harness answer from the recording. Their names, descriptions and schemas stay, so the model sees what it sees in production, and nothing real is touched:
+
+```ts
+import type { AgentTrace } from 'wrongturn';
+import { runAgent } from 'wrongturn/ai-sdk';
+import { recordedTools, type Recording } from 'wrongturn/recording';
+
+export async function run(input: Recording): Promise<AgentTrace> {
+  const harness = buildHarness();
+  return runAgent({
+    ...harness,
+    tools: recordedTools(harness.tools, input),
+    messages: input.messages as ModelMessage[],
+  });
+}
+```
+
+Give these cases an eval of their own if your other cases use [fixtures](./fixtures.mdx). Then run it, and see it fail before you fix anything.
+
+`messages` are in the format they were recorded in. If you store the messages of a page, convert them as your route does, with `convertToModelMessages`.
+
+## When the agent takes another way
+
+It will: that is what you are fixing. A call with the same name and input gets the recorded answer. Any other fails with `Not in the recording: findOrder({"id":"FK-2"})`. The agent reads that as a failed tool, and [`cleanCalls`](../concepts/scorers.mdx) reports it, so you never score an answer that was made up.
+
+Three options let more through:
+
+```ts
+recordedTools(harness.tools, input, {
+  // These only calculate, so they run for real.
+  live: ['addDays'],
+  // Any search for the same customer counts as the same.
+  same: (name, then, now) => (name === 'search' ? then.customer === now.customer : isDeepStrictEqual(then, now)),
+  // Answers what was not recorded.
+  otherwise: (name, input) => shop.answer(name, input),
+});
+```
+
+If a case needs many of these, it wants a [fixture](./fixtures.mdx) and not a recording. A recording suits a mistake in what the agent did with what it had read. It says little about an agent that should have looked elsewhere.
+
+## Other SDKs
+
+`recordedAnswers(recording)` returns a function that takes a tool's name and input. Use it in your own stand-ins, and make a new one for each run:
+
+```ts
+const answer = recordedAnswers(input);
+const findOrder = tool(async (args) => answer('findOrder', args), { name: 'findOrder', schema });
+```

@@ -187,6 +187,13 @@ it('hands a baseline to a key that may read, and only the newest that covers the
   expect(await fetchBaseline({ url: origin, key: readable }, want)).toMatchObject({ id: 'run-1' });
   await expect(fetchBaseline({ url: origin, key }, want)).rejects.toThrow('can only send');
   await expect(fetchBaseline({ url: origin, key: readable }, { ...want, model: 'other' })).rejects.toThrow('no run of shop on branch main');
+
+  // One run by its id, whatever its branch, and only of this project.
+  expect(await fetchBaseline({ url: origin, key: readable }, { run: 'run-3' })).toMatchObject({ id: 'run-3' });
+  await expect(fetchBaseline({ url: origin, key }, { run: 'run-3' })).rejects.toThrow('can only send');
+  const other = await projectWithKey('baseline-other');
+  await sendRun({ url: origin, key: other.key }, JSON.stringify(runNamed('run-9', 1)));
+  await expect(fetchBaseline({ url: origin, key: readable }, { run: 'run-9' })).rejects.toThrow('has no run run-9');
 });
 
 it('deletes one run, and runs that are too old', async () => {

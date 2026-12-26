@@ -2,6 +2,19 @@
 
 What changed for people who use `wrongturn`. The [releases](https://github.com/nithinpeter/wrongturn/releases) have the same notes.
 
+## 0.5.0
+
+**New**
+
+- `wrongturn record` takes a turn out of a real conversation, and `wrongturn/recording` runs your agent on it with the same tool results. See [From production to a case](docs/guides/production.mdx).
+- `--compare server:<run id>` compares with one run that stays the same. The CI guide has a nightly job that opens an issue when the agent got worse. It needs a server of this version.
+- The server is published as an image for amd64 and arm64, with every version.
+- The viewer and the server show the logo.
+
+**Changed**
+
+- Only the latest release gets fixes. See [Security](SECURITY.md).
+
 ## 0.4.0
 
 **New**

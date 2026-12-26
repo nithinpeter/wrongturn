@@ -31,7 +31,7 @@ Runs every `*.eval.ts` under `evals/`, or under `evals/<path>`. The path can als
 | `--local` | Leave the configured reporters out, and do not send the run |
 | `--no-save` | Do not add this run to `.wrongturn/runs/` |
 | `--out <file>` | Also save the run to this file |
-| `--compare <file>` | Show what moved since a saved run. `last` is the newest in `.wrongturn/runs/` with the same evals, cases and model. `server:main` is the newest of branch `main` on [your server](../guides/self-hosting.mdx). Repeat it to fall back on another when the first cannot be read |
+| `--compare <file>` | Show what moved since a saved run. `last` is the newest in `.wrongturn/runs/` with the same evals, cases and model. `server:main` is the newest of branch `main` on [your server](../guides/self-hosting.mdx), and `server:<run id>` is that one run. Repeat it to fall back on another when the first cannot be read |
 | `--no-worse` | With `--compare`: exit 1 when a check fell by more than chance explains, a case no longer runs, or one is gone. See [CI](../guides/ci.mdx) |
 | `--allow-removed` | With `--no-worse`: cases and evals of the saved run may be gone |
 | `--markdown <file>` | Write a report for a pull request |
@@ -76,6 +76,14 @@ Opens the saved runs in a browser. Each run lists its cases, worst first, with t
 That mark is a place to start reading, not a verdict: it compares only the names of the tools, in order.
 
 The page reads `.wrongturn/runs/` in the current directory. It is served from your machine to your machine only, and loads nothing from the internet. It uses port 4747, or any free one when that is taken.
+
+## record
+
+```bash
+wrongturn record <messages.json> --out <file> [--turn <n>]
+```
+
+Takes one turn of a conversation that happened, with its tool calls and their results, so that a case can run it again. Without `--turn` it is the user's last message. Applies `redact`. Never writes over a file. See [From production to a case](../guides/production.mdx).
 
 ## replay
 
