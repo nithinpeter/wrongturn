@@ -11,6 +11,7 @@ import type {
   RunTrace,
   ScoreResult,
   Scorer,
+  Unjudged,
 } from './types.js';
 
 export interface RunOptions {
@@ -44,14 +45,19 @@ function isScore(value: unknown): boolean {
   return typeof value === 'number' && value >= 0 && value <= 1;
 }
 
-/** A scorer that throws or gives no usable score scores 0. A judgement that could not be made is never a pass. */
+/**
+ * A check that throws or gives no usable score scores 0, so a broken one cannot
+ * pass a gate. A judge that does is no fault of the agent, so it gives no score.
+ */
 async function applyScorer(
   scorer: Scorer<unknown, unknown, unknown>,
   evalCase: EvalCase<unknown, unknown>,
   output: unknown,
   judge: Judge | undefined
-): Promise<ScoreResult | null> {
+): Promise<ScoreResult | Unjudged | null> {
   const { name, kind } = scorer;
+  const unusable = (reason: string) =>
+    kind === 'judge' ? { name, reason } : { name, kind, score: 0, reason };
   const args = {
     input: evalCase.input,
     output,
@@ -67,13 +73,11 @@ async function applyScorer(
 
     if (value === null) return null;
     if (!isScore(value?.score)) {
-      const reason = `gave no score from 0 to 1, but ${value?.score}: ${value?.reason}`;
-      return { name, kind, score: 0, reason };
+      return unusable(`gave no score from 0 to 1, but ${value?.score}: ${value?.reason}`);
     }
     return { name, kind, score: value.score, reason: value.reason };
   } catch (error) {
-    const who = kind === 'judge' ? 'judge failed' : 'scorer threw';
-    return { name, kind, score: 0, reason: `${who}: ${messageOf(error)}` };
+    return unusable(kind === 'judge' ? messageOf(error) : `scorer threw: ${messageOf(error)}`);
   }
 }
 
@@ -106,10 +110,16 @@ async function runCase(
     return caseRun;
   }
 
-  const scores = await Promise.all(
+  const applied = await Promise.all(
     spec.scorers.map((scorer) => applyScorer(scorer, evalCase, caseRun.output, judge))
   );
-  caseRun.scores = scores.filter((score) => score !== null);
+  const unjudged: Unjudged[] = [];
+  for (const result of applied) {
+    if (result === null) continue;
+    if ('score' in result) caseRun.scores.push(result);
+    else unjudged.push(result);
+  }
+  if (unjudged.length > 0) caseRun.unjudged = unjudged;
 
   return caseRun;
 }
@@ -125,7 +135,7 @@ function sameFamilyWarning(
 ): string[] {
   const judgeFamily = familyOf(judge?.modelId);
   const runs = cases.flatMap((result) => result.runs);
-  const usedJudge = runs.some((run) => run.scores.some((score) => score.kind === 'judge'));
+  const usedJudge = runs.some((run) => run.unjudged || run.scores.some((score) => score.kind === 'judge'));
   if (!judge || !judgeFamily || !usedJudge) return [];
 
   const judgedModel = [modelId, ...runs.map((run) => run.trace?.modelId)].find(

@@ -17,7 +17,7 @@ export const refundLedger = check<Input, Output, Expected>('RefundLedger', ({ ou
 
 - `pass(reason)` scores 1, `fail(reason)` scores 0, and `fraction(passed, total, reason)` scores the share.
 - Return `null` to skip a case the scorer does not apply to. It then counts neither way.
-- A scorer that throws scores 0. So does one whose score is not a number from 0 to 1, such as a share of nothing.
+- A check that throws scores 0. So does one whose score is not a number from 0 to 1, such as a share of nothing.
 - Two scorers in one eval cannot share a name.
 
 ## The reason is required

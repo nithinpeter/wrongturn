@@ -46,6 +46,9 @@ export function consoleReporter(write: Write = console.log): Reporter {
       for (const { name, score, reason } of run.scores) {
         if (score < 1) write(`  ✗ ${label} / ${name}: ${oneLine(reason)}`);
       }
+      for (const { name, reason } of run.unjudged ?? []) {
+        write(`  ? ${label} / ${name}: could not judge: ${oneLine(reason)}`);
+      }
     },
 
     onEval(result) {
@@ -75,6 +78,10 @@ function summaryLines(result: EvalResult): string[] {
   }
   for (const { name, kind, mean, scored } of summary.scorers) {
     lines.push(`  ${name.padEnd(24)} ${percent(mean).padStart(6)}  ${kind}, ${scored} scored`);
+  }
+  for (const name of new Set(summary.unjudged.map(({ scorer }) => scorer))) {
+    const count = summary.unjudged.filter(({ scorer }) => scorer === name).length;
+    lines.push(`  ? ${name} could not judge ${count} of ${runCount} runs, which are not in its score`);
   }
   lines.push(`  mean per run: ${cost.join(', ')}`);
 

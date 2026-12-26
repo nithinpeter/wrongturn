@@ -21,6 +21,8 @@ export interface Summary {
   scorers: ScorerSummary[];
   flips: Flip[];
   errors: { caseId: string; run: number; error: string }[];
+  /** Judgements that could not be made, and are not in the means. */
+  unjudged: { caseId: string; run: number; scorer: string; reason: string }[];
   mean: { seconds: number; steps?: number; inputTokens?: number; outputTokens?: number };
 }
 
@@ -82,6 +84,11 @@ export function summarise(cases: readonly CaseResult[]): Summary {
     errors: cases.flatMap((result) =>
       result.runs.flatMap(({ run, error }) =>
         error === undefined ? [] : [{ caseId: result.id, run, error }]
+      )
+    ),
+    unjudged: cases.flatMap((result) =>
+      result.runs.flatMap(({ run, unjudged = [] }) =>
+        unjudged.map(({ name, reason }) => ({ caseId: result.id, run, scorer: name, reason }))
       )
     ),
     mean: {
