@@ -16,7 +16,7 @@ export const STORE = '.wrongturn';
 
 export interface GitState {
   commit: string;
-  /** Unset when no branch is checked out, as in most CI. */
+  /** GitHub Actions checks out a commit, so there it comes from the environment. Unset when nothing says. */
   branch?: string;
   /** There were uncommitted changes, so the commit alone does not say what ran. */
   dirty: boolean;
@@ -40,12 +40,17 @@ function git(...args: string[]): string {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 }
 
+function branchInCi(): string | undefined {
+  const { GITHUB_HEAD_REF, GITHUB_REF_NAME, GITHUB_REF_TYPE } = process.env;
+  return GITHUB_HEAD_REF || (GITHUB_REF_TYPE === 'branch' ? GITHUB_REF_NAME : undefined);
+}
+
 function gitState(): GitState | undefined {
   try {
     const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
     return {
       commit: git('rev-parse', 'HEAD'),
-      branch: branch === 'HEAD' ? undefined : branch,
+      branch: branch === 'HEAD' ? branchInCi() : branch,
       dirty: git('status', '--porcelain') !== '',
     };
   } catch {
@@ -77,9 +82,13 @@ export function openStore(): string {
   return STORE;
 }
 
+export function serialiseRun(info: RunInfo, results: EvalResult[]): string {
+  return JSON.stringify({ version: VERSION, ...info, results }, readable, 2);
+}
+
 export function writeRun(file: string, info: RunInfo, results: EvalResult[]): void {
   mkdirSync(dirname(resolve(file)), { recursive: true });
-  writeFileSync(file, JSON.stringify({ version: VERSION, ...info, results }, readable, 2));
+  writeFileSync(file, serialiseRun(info, results));
 }
 
 /** Adds the run to the history, or updates it there, and returns its file. */
@@ -97,21 +106,26 @@ function parseJson(text: string): unknown {
   }
 }
 
+/** Whether it is a run in a format this version reads. It does not look inside the results. */
+export function isSavedRun(value: unknown): value is SavedRun {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    'version' in value &&
+    value.version === VERSION &&
+    'results' in value &&
+    Array.isArray(value.results)
+  );
+}
+
 /** Files saved by 0.2.0 have only `results`. */
 export function readSaved(file: string): SavedRun {
   if (!existsSync(file)) throw new UsageError(`No saved run at ${file}`);
 
   const saved = parseJson(readFileSync(file, 'utf8'));
-  const isRun =
-    typeof saved === 'object' &&
-    saved !== null &&
-    'version' in saved &&
-    saved.version === VERSION &&
-    'results' in saved &&
-    Array.isArray(saved.results);
-  if (!isRun) throw new UsageError(`${file} is not a run saved by this version`);
+  if (!isSavedRun(saved)) throw new UsageError(`${file} is not a run saved by this version`);
 
-  return saved as unknown as SavedRun;
+  return saved;
 }
 
 export function readRun(file: string): EvalResult[] {

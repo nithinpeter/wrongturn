@@ -3,7 +3,7 @@ title: Why not a prompt platform?
 description: Use Langfuse, Braintrust or LangSmith to store and look at runs. Keep the harness, cases and scorers in your repo.
 ---
 
-This is not a replacement for those tools. They are good at storing traces, sharing experiments with a team and watching production, and this library does none of that. `wrongturn view` shows only the runs on your own machine. The question is which side owns what.
+This is not a replacement for those tools. They are good at storing traces, sharing experiments with a team and watching production. This library does not watch production. It shows your own runs with `wrongturn view`, and a team's with [a small server you host](./guides/self-hosting.mdx). The question is which side owns what.
 
 | In your repo | In the platform |
 |---|---|

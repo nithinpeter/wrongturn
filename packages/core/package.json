@@ -29,6 +29,7 @@
     ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
     "./ai-sdk": { "types": "./dist/ai-sdk.d.ts", "default": "./dist/ai-sdk.js" },
     "./scorers": { "types": "./dist/scorers.d.ts", "default": "./dist/scorers.js" },
+    "./viewer": { "types": "./dist/viewer.d.ts", "default": "./dist/viewer.js" },
     "./replay": { "types": "./dist/replay.d.ts", "default": "./dist/replay.js" }
   },
   "scripts": {

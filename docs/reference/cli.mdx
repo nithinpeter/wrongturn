@@ -28,7 +28,7 @@ Runs every `*.eval.ts` under `evals/`, or under `evals/<path>`. The path can als
 | `--model <id>` | Passed to the task as `modelId`. Without it the task gets undefined and uses production's model |
 | `--judge-model <id>` | Passed to the config's `judge` |
 | `--no-judge` | Leave judge scorers out |
-| `--local` | Leave the configured reporters out |
+| `--local` | Leave the configured reporters out, and do not send the run |
 | `--no-save` | Do not add this run to `.wrongturn/runs/` |
 | `--out <file>` | Also save the run to this file |
 | `--compare <file>` | Show what moved since a saved run |
@@ -41,6 +41,16 @@ Every eval file is loaded before the first one runs, so a broken file costs no m
 Each run is saved to `.wrongturn/runs/<id>.json`, after each eval. The file holds every input, output, tool call and score, with the flags, the commit, the branch, and whether there were uncommitted changes.
 
 **It can hold customer data.** The directory ignores itself in git, but the files stay on your disk until you delete them. Turn saving off with `--no-save`, or with `save: false` in the config. `--out` still writes its file.
+
+When `WRONGTURN_URL` and `WRONGTURN_API_KEY` are set, the run is also sent to [your server](../guides/self-hosting.mdx).
+
+## send
+
+```bash
+wrongturn send <file...>
+```
+
+Sends saved runs to the server in `WRONGTURN_URL`. Sending one again replaces it.
 
 ## view
 

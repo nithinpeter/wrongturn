@@ -20,7 +20,17 @@ import {
   writeReplay,
 } from './replay.js';
 import { runEval } from './runner.js';
-import { describeRun, openStore, readRun, saveRun, timestamp, writeRun } from './saved-run.js';
+import {
+  describeRun,
+  openStore,
+  readRun,
+  readSaved,
+  saveRun,
+  serialiseRun,
+  timestamp,
+  writeRun,
+} from './saved-run.js';
+import { destination, sendRun } from './send.js';
 import { gateFailures } from './summary.js';
 import type { EvalResult } from './types.js';
 import { UsageError } from './usage-error.js';
@@ -35,11 +45,12 @@ const USAGE = `Usage:
     --model <id>                      in place of production's model
     --judge-model <id>                in place of the configured judge
     --no-judge                        checks only
-    --local                           console only: skip the configured reporters
+    --local                           skip the configured reporters, and do not send the run
     --out <file>                      also save the run to this file
     --no-save                         do not save the run to .wrongturn/runs
     --compare <file>                  show what moved since a saved run
     --gate [share]                    exit 1 when a check's mean is below it (default 1)
+  wrongturn send <file...>            send saved runs to WRONGTURN_URL
   wrongturn view                      look through the saved runs in a browser
     --port <n>  --no-open
   wrongturn replay <path>             run a replay, write results.json and to-label.csv
@@ -105,6 +116,7 @@ async function run(args: string[]): Promise<number> {
   const runs = positiveInteger('--runs', flags.runs);
   const gate = gateMinimum(flags.gate);
   const saved = flags.compare === undefined ? undefined : readRun(flags.compare);
+  const server = flags.local ? undefined : destination();
 
   const config = await loadConfig();
   const evalsDir = config.evalsDir ?? 'evals';
@@ -164,6 +176,16 @@ async function run(args: string[]): Promise<number> {
 
   const saves = results.length > 0 ? [kept, flags.out].filter((file) => file !== undefined) : [];
   if (saves.length > 0) console.log(`Saved to ${saves.join(' and ')}`);
+
+  if (server && results.length > 0) {
+    try {
+      console.log(`Sent to ${await sendRun(server, serialiseRun(info, results))}`);
+    } catch (error) {
+      // The model calls are paid for, and the gate must not depend on the server.
+      console.error(`Could not send the run: ${messageOf(error)}`);
+      if (kept) console.error(`Try again with: wrongturn send ${kept}`);
+    }
+  }
 
   if (gate === undefined) return 0;
   const failures = gateFailures(results, gate);
@@ -228,6 +250,21 @@ function report(args: string[]): number {
   return 0;
 }
 
+async function send(args: string[]): Promise<number> {
+  const { positionals: files } = parseArgs({ args, allowPositionals: true, options: {} });
+  if (files.length === 0) throw new UsageError('send needs the path of a saved run');
+  const server = destination();
+  if (!server) throw new UsageError('Set WRONGTURN_URL and WRONGTURN_API_KEY to send runs');
+
+  // All of them before the first is sent.
+  const runs = files.map((file) => ({ file, run: readSaved(file) }));
+  for (const { file, run } of runs) {
+    if (!run.id) throw new UsageError(`${file} was saved before runs had an id, so it cannot be sent`);
+  }
+  for (const { file, run } of runs) console.log(`${file}: ${await sendRun(server, JSON.stringify(run))}`);
+  return 0;
+}
+
 async function view(args: string[]): Promise<never> {
   const { values: flags, positionals } = parseArgs({
     args,
@@ -270,6 +307,7 @@ async function main(): Promise<number> {
 
   if (command === 'init') return init(args);
   if (command === 'run') return run(args);
+  if (command === 'send') return send(args);
   if (command === 'view') return view(args);
   if (command === 'replay') return replay(args);
   if (command === 'report') return report(args);

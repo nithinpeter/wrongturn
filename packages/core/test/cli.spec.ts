@@ -20,9 +20,13 @@ const SUPPORT = resolve(CORE, '../../examples/support-agent');
 const TRIAGE = resolve(CORE, '../../examples/ticket-triage');
 
 function cliIn(cwd: string, ...args: string[]) {
+  return cliWith({}, cwd, ...args);
+}
+
+function cliWith(env: Record<string, string>, cwd: string, ...args: string[]) {
   const { status, stdout, stderr } = spawnSync('node', [BIN, ...args], {
     cwd,
-    env: { ...process.env, OPENROUTER_API_KEY: '' },
+    env: { ...process.env, OPENROUTER_API_KEY: '', WRONGTURN_URL: '', WRONGTURN_API_KEY: '', ...env },
     encoding: 'utf8',
     timeout: 20_000,
   });
@@ -122,6 +126,22 @@ it('finishes the run and the gate when the history cannot be written', () => {
   const { status, output } = cliIn(root, 'run', '--gate');
   expect(status).toBe(0);
   expect(output).toContain('Could not save the run');
+});
+
+it('finishes the run and the gate when the server does not answer, and says how to send it later', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  // Nothing listens on port 1.
+  const server = { WRONGTURN_URL: 'http://127.0.0.1:1', WRONGTURN_API_KEY: 'wt_x' };
+  const { status, output } = cliWith(server, root, 'run', '--gate');
+  expect(status).toBe(0);
+  expect(output).toContain('Could not send the run');
+  expect(output).toContain('Try again with: wrongturn send .wrongturn/runs/');
+  expect(cliWith(server, root, 'run', '--local').output).not.toContain('Could not send');
+});
+
+it('says so when only half of the server is set', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  expect(cliWith({ WRONGTURN_URL: 'http://127.0.0.1:1' }, root, 'run')).toMatchObject({ status: 2 });
 });
 
 it('says what to do without a key, and fails the gate', () => {

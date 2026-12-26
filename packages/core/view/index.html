@@ -25,6 +25,7 @@ header.top { padding: 1rem clamp(1rem, 4vw, 3rem); border-bottom: 1px solid var(
 header.top a { text-decoration: none; }
 header.top a:hover { text-decoration: underline; }
 header.top .home { font-weight: 800; font-size: 1.15rem; }
+header.top .end { margin-left: auto; }
 header.top .sep { color: var(--soft); }
 main { padding: 1.5rem clamp(1rem, 4vw, 3rem) 5rem; max-width: 100rem; }
 h1 { font-size: 1.7rem; line-height: 1.2; margin: 0 0 .4rem; overflow-wrap: anywhere; }
@@ -101,8 +102,12 @@ const show = (value) => (typeof value === 'string' ? value : JSON.stringify(valu
 const when = (run) => (run.startedAt ? new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : run.id);
 const link = (...parts) => `#/${parts.map(encodeURIComponent).join('/')}`;
 
+/** Set on a server that holds several projects. */
+const { project } = document.documentElement.dataset;
+
 async function get(path) {
   const response = await fetch(path);
+  if (response.status === 401) location.assign('/login');
   const body = await response.json();
   if (!response.ok) throw new Error(response.status === 404 ? 'That run is not here any more.' : body.error);
   return body;
@@ -215,9 +220,11 @@ const question = (result) => h('div', { class: 'pair' },
 const chosen = new Set();
 
 async function runsPage() {
-  const { runs, unreadable } = await get('/api/runs');
+  const { runs, unreadable, more } = await get('api/runs');
   if (runs.length === 0) {
-    return { crumbs: [], body: [h('h1', null, 'No saved runs yet'), h('p', null, 'Every run is saved here. Start one, then come back to this page: ', h('code', null, 'npx wrongturn run'))] };
+    return { crumbs: [], body: [h('h1', null, 'No saved runs yet'), project
+      ? h('p', null, 'Make an API key under ', h('a', { href: 'settings' }, 'Settings'), ' to send runs here.')
+      : h('p', null, 'Every run is saved here. Start one, then come back to this page: ', h('code', null, 'npx wrongturn run'))] };
   }
 
   for (const id of chosen) if (!runs.some((run) => run.id === id)) chosen.delete(id);
@@ -252,6 +259,7 @@ async function runsPage() {
           h('td', { class: 'wide mono' }, source(run)),
           h('td', { class: 'wide mono' }, (run.args ?? []).join(' ')))))))
       ,
+      more && h('p', { class: 'soft' }, `These are the latest ${runs.length} runs. Older ones are kept, and their links still work.`),
       unreadable.length > 0 && h('p', { class: 'soft' }, `Could not read ${unreadable.join(', ')}.`),
     ],
   };
@@ -274,8 +282,7 @@ function shortfalls(result) {
 }
 
 async function runPage(id) {
-  const [run, { runs }] = await Promise.all([get(`/api/run?id=${encodeURIComponent(id)}`), get('/api/runs')]);
-  const summaries = runs.find((one) => one.id === id)?.evals ?? [];
+  const run = await get(`api/run?id=${encodeURIComponent(id)}`);
 
   return {
     crumbs: [[when(run)]],
@@ -283,7 +290,7 @@ async function runPage(id) {
       h('h1', null, when(run)),
       h('p', { class: 'mono soft' }, runHeading(run)),
       run.results.map((result, index) => {
-        const { summary } = summaries[index];
+        const { summary } = run.evals[index];
         const cases = [...result.cases].sort((a, b) => severity(a) - severity(b));
         return [
           h('h2', null, result.name),
@@ -323,7 +330,7 @@ function guideAmong(runs) {
 }
 
 async function casePage(id, evalName, caseId) {
-  const run = await get(`/api/run?id=${encodeURIComponent(id)}`);
+  const run = await get(`api/run?id=${encodeURIComponent(id)}`);
   const result = caseIn(run, evalName, caseId);
   if (!result) throw new Error('That case is not in this run.');
   const at = guideAmong(result.runs);
@@ -343,8 +350,7 @@ const arrow = (before, after) => h('span', { class: after < before ? 'wrong' : u
 
 async function comparePage(beforeId, afterId) {
   const query = `before=${encodeURIComponent(beforeId)}&after=${encodeURIComponent(afterId)}`;
-  const [comparisons, { runs }] = await Promise.all([get(`/api/compare?${query}`), get('/api/runs')]);
-  const [before, after] = [beforeId, afterId].map((id) => runs.find((run) => run.id === id));
+  const { before, after, evals: comparisons } = await get(`api/compare?${query}`);
   const models = (run) => [...new Set(run.evals.map(({ model }) => model))].join(', ');
   const row = (label, run) => h('tr', null, h('th', null, label), h('td', null, h('a', { href: link('run', run.id) }, when(run))), h('td', null, models(run)), h('td', { class: 'mono wide' }, source(run)));
 
@@ -383,7 +389,7 @@ async function comparePage(beforeId, afterId) {
 }
 
 async function compareCasePage(beforeId, afterId, evalName, caseId) {
-  const [before, after] = await Promise.all([beforeId, afterId].map((id) => get(`/api/run?id=${encodeURIComponent(id)}`)));
+  const [before, after] = await Promise.all([beforeId, afterId].map((id) => get(`api/run?id=${encodeURIComponent(id)}`)));
   const [was, is] = [before, after].map((run) => caseIn(run, evalName, caseId));
   if (!was || !is) throw new Error('That case is not in both runs.');
   const [good, bad] = Math.min(...was.runs.map((run) => SEVERITY[stateOf(run)])) >= Math.min(...is.runs.map((run) => SEVERITY[stateOf(run)])) ? [was, is] : [is, was];
@@ -416,14 +422,16 @@ async function render() {
     page = await pageFor(parts);
   } catch (error) {
     const lost = error instanceof TypeError && /fetch|load|network/i.test(error.message);
-    page = { crumbs: [], body: [h('h1', null, 'Could not show this'), h('p', null, lost ? 'The server has stopped. Run npx wrongturn view again.' : error.message), h('p', null, h('a', { href: '#/' }, 'All runs'))] };
+    page = { crumbs: [], body: [h('h1', null, 'Could not show this'), h('p', null, lost ? (project ? 'The server did not answer. Reload to try again.' : 'The server has stopped. Run npx wrongturn view again.') : error.message), h('p', null, h('a', { href: '#/' }, 'All runs'))] };
   }
   // A slower page that was left in the meantime.
   if (mine !== latest) return;
-  document.getElementById('top').replaceChildren(h('a', { class: 'home', href: '#/' }, 'wrongturn'),
-    ...page.crumbs.flatMap(([label, href]) => [h('span', { class: 'sep' }, '/'), href ? h('a', { href }, label) : h('span', null, label)]));
+  document.getElementById('top').replaceChildren(...[h('a', { class: 'home', href: project ? '/' : '#/' }, 'wrongturn'),
+    project && h('span', { class: 'sep' }, '/'), project && h('a', { href: '#/' }, project),
+    ...page.crumbs.flatMap(([label, href]) => [h('span', { class: 'sep' }, '/'), href ? h('a', { href }, label) : h('span', null, label)]),
+    project && h('a', { class: 'end', href: 'settings' }, 'Settings')].filter(Boolean));
   document.getElementById('main').replaceChildren(...page.body.flat(Infinity).filter(Boolean));
-  document.title = [page.crumbs.at(-1)?.[0], 'wrongturn'].filter(Boolean).join(' · ');
+  document.title = [page.crumbs.at(-1)?.[0], project, 'wrongturn'].filter(Boolean).join(' · ');
 }
 addEventListener('hashchange', async () => { await render(); scrollTo(0, 0); document.getElementById('main').focus({ preventScroll: true }); });
 // Picks up a run that finished meanwhile. Only on the list, where nothing is open to lose.

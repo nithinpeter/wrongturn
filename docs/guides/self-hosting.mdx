@@ -1,0 +1,60 @@
+---
+title: Self-hosting
+description: Run your own server, so that a team and CI share one history of runs.
+---
+
+`wrongturn view` shows the runs on your machine. A server keeps the runs of everyone, and of CI, in one place. You need it only when you want to share them.
+
+It is one container and a Postgres database. It is new: expect it to change between versions.
+
+## Start one
+
+With Docker, from a clone of [the repository](https://github.com/nithinpeter/wrongturn):
+
+```bash
+cd packages/server
+cp .env.example .env   # fill in both passwords
+docker compose up --build --detach
+```
+
+Open `http://localhost:4747` and sign in. Compose listens on that machine only. Before you open it to others, put a proxy with HTTPS in front, such as Caddy: the password and the runs travel over that connection.
+
+## Send runs to it
+
+Create a project, then an API key in its settings. The page shows two lines to copy into `.env`, or into your CI's secrets:
+
+```bash
+WRONGTURN_URL=https://evals.example.com
+WRONGTURN_API_KEY=wt_...
+```
+
+Every `wrongturn run` is then sent as well as saved, and prints a link. If the server does not answer, the run and the gate still finish. `--local` keeps a run to yourself.
+
+To send runs you made before, or one that did not get through:
+
+```bash
+npx wrongturn send .wrongturn/runs/*.json
+```
+
+**Runs hold inputs and replies.** Check what is in them before you send them, above all from production data.
+
+## Anywhere else
+
+Any service that runs a container and can reach Postgres will do. Build the image from the root of the repository with `docker build -f packages/server/Dockerfile .`, and set:
+
+| Variable | |
+|---|---|
+| `DATABASE_URL` | `postgres://user:password@host:5432/wrongturn`. Special characters in the password must be percent-encoded |
+| `WRONGTURN_PASSWORD` | What people sign in with. At least 12 characters |
+| `PORT` | Default 4747. Most services set it themselves |
+
+The server creates its tables when it starts. It keeps nothing on disk, so you can replace the container or run several. `/healthz` answers 200 when it can reach the database.
+
+## Look after it
+
+- **Back up the database.** Everything is in it.
+- **To upgrade**, pull the repository and build again. The tables are brought up to date at the next start.
+- **To sign everyone out**, change `WRONGTURN_PASSWORD`.
+- **To delete runs**, delete their project in its settings. There is no automatic expiry yet.
+
+There is one password for everyone. Whoever has it can read every project, create keys and delete projects. An API key can only send runs to its own project.
