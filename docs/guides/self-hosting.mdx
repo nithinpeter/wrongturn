@@ -28,7 +28,7 @@ WRONGTURN_URL=https://evals.example.com
 WRONGTURN_API_KEY=wt_...
 ```
 
-Every `wrongturn run` is then sent as well as saved, and prints a link you can share. The list shows who ran it, from git's `user.name` or the GitHub user who started the job. If the server does not answer, the run and the gate still finish. `--local` keeps a run to yourself.
+Every `wrongturn run` is then sent as well as saved, and prints a link you can share. The list shows who ran it, from git's `user.name` or the GitHub user who started the job. If the server does not answer, the run and the gate still finish, unless the gate compares with a run on it: see [CI](./ci.mdx) for a fallback. `--local` keeps a run to yourself.
 
 To send runs you made before, or one that did not get through:
 

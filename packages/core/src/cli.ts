@@ -30,6 +30,7 @@ import {
   readSaved,
   saveRun,
   type SavedRun,
+  type Wanted,
   serialiseRun,
   timestamp,
   writeRun,
@@ -52,8 +53,10 @@ const USAGE = `Usage:
     --local                           skip the configured reporters, and do not send the run
     --out <file>                      also save the run to this file
     --no-save                         do not save the run to .wrongturn/runs
-    --compare <file>                  show what moved since a saved run. Also: last, or server:<branch>
-    --no-worse                        with --compare: exit 1 when a check fell by more than chance explains
+    --compare <file>                  show what moved since a saved run. Also: last, or server:<branch>.
+                                      Repeat it to fall back on another
+    --no-worse                        with --compare: exit 1 when a check fell by more than chance explains, or a case is gone
+    --allow-removed                   with --no-worse: cases and evals may be gone
     --markdown <file>                 write a report for a pull request
     --gate [share]                    exit 1 when a check's mean is below it (default 1)
   wrongturn send <file...>            send saved runs to WRONGTURN_URL
@@ -86,16 +89,32 @@ function gateMinimum(value: string | undefined): number | undefined {
 /** What `--compare` names: a file, `last`, or `server:<branch>`. */
 async function baselineFor(
   wanted: string,
-  evals: string[],
+  evals: Wanted[],
   model: string,
   server: Destination | undefined
 ): Promise<SavedRun> {
   if (wanted === 'last') return lastRun(evals, model);
   if (!wanted.startsWith('server:')) return readSaved(wanted);
   if (!server) throw new UsageError(`--compare ${wanted} needs WRONGTURN_URL and WRONGTURN_API_KEY`);
-  const run = await fetchBaseline(server, { branch: wanted.slice('server:'.length), evals, model });
+  const run = await fetchBaseline(server, { branch: wanted.slice('server:'.length), evals: evals.map(({ name }) => name), model });
   if (!isSavedRun(run)) throw new UsageError('The server sent something that is not a run');
   return run;
+}
+
+/** The first of several that is there, so that a server that is down need not stop a pull request. */
+async function firstBaseline(
+  wanted: string[],
+  ...rest: [evals: Wanted[], model: string, server: Destination | undefined]
+): Promise<{ run: SavedRun; from: string }> {
+  for (const [index, from] of wanted.entries()) {
+    try {
+      return { run: await baselineFor(from, ...rest), from };
+    } catch (error) {
+      if (!(error instanceof UsageError) || index === wanted.length - 1) throw error;
+      printError(`${error.message}. Trying ${wanted[index + 1]}`);
+    }
+  }
+  throw new UsageError('Nothing to compare with');
 }
 
 /** `2026-03-20T10-15-00.000Z-a1b2c3 (main 1a2b3c4)` */
@@ -135,8 +154,9 @@ async function run(args: string[]): Promise<number> {
       local: { type: 'boolean' },
       out: { type: 'string' },
       'no-save': { type: 'boolean' },
-      compare: { type: 'string' },
+      compare: { type: 'string', multiple: true },
       'no-worse': { type: 'boolean' },
+      'allow-removed': { type: 'boolean' },
       markdown: { type: 'string' },
       gate: { type: 'string' },
     },
@@ -161,11 +181,13 @@ async function run(args: string[]): Promise<number> {
   const repeated = firstRepeated(specs.map((spec) => spec.name));
   if (repeated !== undefined) throw new UsageError(`Two evals are called "${repeated}"`);
 
-  const saved =
-    flags.compare === undefined
-      ? undefined
-      : await baselineFor(flags.compare, specs.map(({ name }) => name), flags.model ?? 'production', server);
-  const baseline = saved && described(saved, flags.compare!);
+  const casesOf = (spec: EvalDefinition) => (flags.case === undefined ? spec.cases : casesMatching(spec, flags.case));
+  const wanted = specs.map((spec) => ({ name: spec.name, cases: casesOf(spec).map(({ id }) => id) })).filter(({ cases }) => cases.length > 0);
+  const found = flags.compare && (await firstBaseline(flags.compare, wanted, flags.model ?? 'production', server));
+  const saved = found?.run;
+  const baseline = found && described(found.run, found.from);
+  // Everything that is not here was left out on purpose when only a part was asked for.
+  const removed = path || flags.case ? [] : (saved?.results ?? []).map(({ name }) => name).filter((name) => !specs.some((spec) => spec.name === name));
   if (baseline) print(`Comparing with ${baseline}`);
   const reported: ReportedEval[] = [];
   const worse: string[] = [];
@@ -179,7 +201,7 @@ async function run(args: string[]): Promise<number> {
   let kept: string | undefined;
 
   for (const spec of specs) {
-    const cases = flags.case === undefined ? spec.cases : casesMatching(spec, flags.case);
+    const cases = casesOf(spec);
     if (cases.length === 0) {
       print(`${spec.name}: no case matches "${flags.case?.join('" or "')}"`);
       continue;
@@ -187,7 +209,7 @@ async function run(args: string[]): Promise<number> {
 
     const result = await runEval(
       { ...spec, cases },
-      { runs, modelId: flags.model, judge, reporters, redact: config.redact }
+      { runs, modelId: flags.model, judge, reporters, redact: config.redact, prices: config.prices }
     );
     results.push(result);
     // After each one, so that a later crash costs only what had not run.
@@ -206,6 +228,7 @@ async function run(args: string[]): Promise<number> {
 
     const before = saved?.results.find((earlier) => earlier.name === result.name);
     const comparison = before && compareResults(before, result);
+    if (comparison && flags.case) comparison.removed = [];
     reported.push({ result, comparison });
     if (!saved) continue;
     if (!comparison) {
@@ -214,9 +237,11 @@ async function run(args: string[]): Promise<number> {
     }
     print(comparisonLines(result.name, comparison).join('\n'));
     if (!noWorse) continue;
-    worse.push(...regressions(result.name, comparison));
-    if (!comparison.canTell) {
+    worse.push(...regressions(result.name, comparison, flags['allow-removed']));
+    if (!comparison.canTell && comparison.ran.after > 0) {
       printError(`${result.name}: too few repeats to tell a drop from chance, so --no-worse cannot catch one. Use --runs 5 for both`);
+    } else if (!comparison.steady && comparison.ran.after > 0) {
+      printError(`${result.name}: with fewer than 5 repeats, --no-worse can miss a single case that broke. Use --runs 5 for both`);
     }
   }
 
@@ -225,6 +250,7 @@ async function run(args: string[]): Promise<number> {
 
   let link: string | undefined;
   if (server && !flags.local && results.length > 0) {
+    if (info.ci && !info.git?.branch) printError('The branch is not known, so this run cannot be found with --compare server:<branch>. Set WRONGTURN_BRANCH');
     try {
       link = await sendRun(server, serialiseRun(info, results));
       print(`Sent to ${link}`);
@@ -239,9 +265,11 @@ async function run(args: string[]): Promise<number> {
   const failures = gate === undefined ? [] : gateFailures(results, gate);
   if (noWorse && !reported.some(({ comparison }) => comparison)) failures.push('nothing in common with the saved run');
   failures.push(...worse);
+  if (removed.length > 0) print(`Evals in the saved run and not here: ${removed.join(', ')}`);
+  if (noWorse && !flags['allow-removed']) failures.push(...removed.map((name) => `${name}: was in the saved run, and is not here. Use --allow-removed if that is meant`));
 
   if (flags.markdown) {
-    const report = markdownReport({ evals: reported, failures: gated ? failures : undefined, baseline, link });
+    const report = markdownReport({ evals: reported, removed, failures: gated ? failures : undefined, baseline, link });
     // Other steps of the job write there too.
     const write = flags.markdown === process.env.GITHUB_STEP_SUMMARY ? appendFileSync : writeFileSync;
     write(flags.markdown, report);
@@ -389,7 +417,7 @@ try {
   const isUsage =
     error instanceof UsageError ||
     (error instanceof TypeError && 'code' in error && String(error.code).startsWith('ERR_PARSE_ARGS'));
-  printError(isUsage ? `${(error as Error).message}\n\n${USAGE}` : error);
+  printError(isUsage ? `${(error as Error).message}\nSee wrongturn --help` : error);
   process.exitCode = isUsage ? 2 : 1;
 }
 

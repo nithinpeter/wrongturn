@@ -1,4 +1,4 @@
-import { type EvalDefinition, requireCount } from './define.js';
+import { type EvalDefinition, type Price, requireCount } from './define.js';
 import { messageOf } from './message-of.js';
 import { isAgentTrace, traceOf } from './trace.js';
 import { type Redact, redactCase, redactRun } from './redact.js';
@@ -21,6 +21,8 @@ export interface RunOptions {
   modelId?: string;
   judge?: Judge;
   reporters?: Reporter[];
+  /** By model id. */
+  prices?: Record<string, Price>;
   /** Changes every text of a run after it is scored, before anything reports or saves it. */
   redact?: Redact;
 }
@@ -139,6 +141,16 @@ async function runCase(
   return caseRun;
 }
 
+/** Undefined without a price: a guess would look like a measurement. */
+function costOf({ usage, modelId }: RunTrace, prices: RunOptions['prices'], asked: string | undefined): number | undefined {
+  // The provider may answer with a dated name, such as `gpt-5.4-2026-03-05`.
+  const price = prices?.[modelId ?? ''] ?? prices?.[asked ?? ''];
+  if (!usage || !price) return undefined;
+  const { input, output, cachedInput = input } = price;
+  const cached = usage.cachedInputTokens ?? 0;
+  return ((usage.inputTokens - cached) * input + cached * cachedInput + usage.outputTokens * output) / 1_000_000;
+}
+
 /** The part of `provider/model` before the slash. */
 function familyOf(modelId: string | undefined): string | undefined {
   return modelId?.includes('/') ? modelId.split('/')[0] : undefined;
@@ -201,6 +213,8 @@ export async function runEval(
     // together identically, and then a repeat measures nothing.
     for (let run = 0; run < runs; run++) {
       const inFull = await runCase(spec, evalCase, run, options);
+      const cost = inFull.trace && costOf(inFull.trace, options.prices, options.modelId);
+      if (cost !== undefined) inFull.trace!.cost = cost;
       const caseRun = redact ? redactRun(inFull, redact) : inFull;
       result.runs.push(caseRun);
       await report((reporter) => reporter.onRun?.(spec.name, result, caseRun));

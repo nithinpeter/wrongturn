@@ -31,8 +31,9 @@ Runs every `*.eval.ts` under `evals/`, or under `evals/<path>`. The path can als
 | `--local` | Leave the configured reporters out, and do not send the run |
 | `--no-save` | Do not add this run to `.wrongturn/runs/` |
 | `--out <file>` | Also save the run to this file |
-| `--compare <file>` | Show what moved since a saved run. `last` is the newest in `.wrongturn/runs/` with the same evals and model. `server:main` is the newest of branch `main` on [your server](../guides/self-hosting.mdx) |
-| `--no-worse` | With `--compare`: exit 1 when a check fell by more than chance explains, or a case no longer runs. See [CI](../guides/ci.mdx) |
+| `--compare <file>` | Show what moved since a saved run. `last` is the newest in `.wrongturn/runs/` with the same evals, cases and model. `server:main` is the newest of branch `main` on [your server](../guides/self-hosting.mdx). Repeat it to fall back on another when the first cannot be read |
+| `--no-worse` | With `--compare`: exit 1 when a check fell by more than chance explains, a case no longer runs, or one is gone. See [CI](../guides/ci.mdx) |
+| `--allow-removed` | With `--no-worse`: cases and evals of the saved run may be gone |
 | `--markdown <file>` | Write a report for a pull request |
 | `--gate [share]` | Exit 1 when a check's mean is below the share (default 1), a run failed, or an eval had no check that scored |
 

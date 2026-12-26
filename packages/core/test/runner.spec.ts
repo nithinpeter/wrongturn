@@ -275,3 +275,25 @@ it('redacts every text after scoring, and before a reporter sees it', async () =
   expect(JSON.stringify([result, seen])).not.toContain('maya@acme.com');
   expect(JSON.stringify(result)).toContain('Sent to [mail]');
 });
+
+it('adds up what the runs cost, and only for models with a price', async () => {
+  const run = (modelId: string) =>
+    runEval(
+      defineEval({
+        name: 'priced', cases: named('a', 'b'), scorers: [],
+        task: async () => ({
+          toolCalls: [], text: '', steps: 1, finishReason: 'stop', timedOut: false, modelId,
+          usage: { inputTokens: 1_000_000, cachedInputTokens: 500_000, outputTokens: 100_000 },
+        }),
+      }),
+      { prices: { 'acme/one': { input: 2, cachedInput: 1, output: 10 } } }
+    );
+  const { cost, mean } = summarise((await run('acme/one')).cases);
+  expect([cost, mean.cost]).toEqual([5, 2.5]);
+  expect(summarise((await run('acme/two')).cases).cost).toBeUndefined();
+});
+
+it('says once that every run failed', async () => {
+  const result = await runEval(defineEval({ name: 'down', cases: named('a', 'b'), task: () => Promise.reject(new Error('overloaded')), scorers: [], runs: 5 }));
+  expect(gateFailures([result], 1)).toEqual(['down: all 10 runs failed. overloaded']);
+});

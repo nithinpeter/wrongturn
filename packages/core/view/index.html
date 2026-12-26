@@ -120,6 +120,7 @@ const percent = (share) => `${Number((share * 100).toFixed(1))}%`;
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 const seconds = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 const thousands = (count) => (count === undefined ? '' : `${(count / 1000).toFixed(1)}k`);
+const dollars = (cost) => (cost >= 1 || cost === 0 ? `$${cost.toFixed(2)}` : `$${Number(cost.toPrecision(2)).toFixed(Math.max(2, 1 - Math.floor(Math.log10(cost))))}`);
 const show = (value) => (typeof value === 'string' ? value : JSON.stringify(value, null, 2) ?? 'nothing');
 const when = (run) => (run.startedAt ? new Date(run.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : run.id);
 const link = (...parts) => `#/${parts.map(encodeURIComponent).join('/')}`;
@@ -232,7 +233,7 @@ function take(run, title, guide, guideName) {
   const fine = run.scores.filter(({ score }) => score === 1);
   const reply = replyOf(run);
   const usage = run.trace?.usage;
-  const cost = [seconds(run.durationMs), run.trace && plural(run.trace.steps, 'step'), usage && `${thousands(usage.inputTokens + usage.outputTokens)} tokens`];
+  const cost = [seconds(run.durationMs), run.trace && plural(run.trace.steps, 'step'), usage && `${thousands(usage.inputTokens + usage.outputTokens)} tokens`, run.trace?.cost !== undefined && dollars(run.trace.cost)];
 
   return h('section', { class: 'take' },
     h('header', null, mark(stateOf(run)), h('h3', null, title), h('span', { class: 'soft' }, cost.filter(Boolean).join(', '))),
@@ -401,7 +402,7 @@ async function runPage(id) {
         const cases = [...result.cases].sort((a, b) => severity(a) - severity(b));
         return [
           h('h2', null, result.name),
-          h('p', { class: 'soft' }, [run.evals[index].model, result.judgeModel && `judged by ${result.judgeModel}`, `${summary.mean.seconds.toFixed(1)} s a run`].filter(Boolean).join(', ')),
+          h('p', { class: 'soft' }, [run.evals[index].model, result.judgeModel && `judged by ${result.judgeModel}`, `${summary.mean.seconds.toFixed(1)} s a run`, summary.cost !== undefined && `${dollars(summary.cost)} in all, without the judge`].filter(Boolean).join(', ')),
           [...result.warnings, ...(result.skippedJudges.length ? [`Not judged: ${result.skippedJudges.join(', ')}`] : []), ...result.reporterErrors.map((error) => `A reporter failed: ${error}`)].map((text) => h('p', { class: 'wrong' }, text)),
           key(),
           h('div', { class: 'scroll' }, h('table', null,
@@ -485,11 +486,11 @@ async function comparePage(beforeId, afterId) {
           h('h2', null, 'Scores, over the cases both runs have'),
           h('div', { class: 'scroll' }, h('table', { style: 'width:auto' }, h('tbody', null,
             is.scorers.map((scorer) => {
-              const earlier = was.scorers.find((one) => one.name === scorer.name);
-              return h('tr', null, h('td', { class: 'mono' }, scorer.name), h('td', { class: 'num' }, earlier ? arrow(earlier.mean, scorer.mean) : `new, ${percent(scorer.mean)}`),
-                h('td', { class: 'soft' }, moves.some((move) => move.scorer === scorer.name && !move.real && move.before !== move.after) && 'could be chance'));
+              const move = moves.find((one) => one.scorer === scorer.name);
+              return h('tr', null, h('td', { class: 'mono' }, scorer.name), h('td', { class: 'num' }, move ? arrow(move.before, move.after) : `new, ${percent(scorer.mean)}`),
+                h('td', { class: 'soft' }, move && !move.real && move.before !== move.after && 'could be chance'));
             }),
-            [['Steps', 'steps', (value) => value.toFixed(1)], ['Input tokens', 'inputTokens', thousands], ['Output tokens', 'outputTokens', thousands]]
+            [['Steps', 'steps', (value) => value.toFixed(1)], ['Input tokens', 'inputTokens', thousands], ['Output tokens', 'outputTokens', thousands], ['Cost', 'cost', dollars]]
               .filter(([, field]) => was.mean[field] !== undefined && is.mean[field] !== undefined)
               .map(([label, field, format]) => h('tr', null, h('td', null, `${label} a run`), h('td', { class: 'num' }, `${format(was.mean[field])} → ${format(is.mean[field])}`), h('td')))))),
         ];

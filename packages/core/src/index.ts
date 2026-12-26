@@ -10,6 +10,7 @@ export {
   fraction,
   judged,
   pass,
+  type Price,
 } from './define.js';
 export { readable } from './readable.js';
 export { runEval, type RunOptions } from './runner.js';

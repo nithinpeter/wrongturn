@@ -16,7 +16,7 @@ export const STORE = '.wrongturn';
 
 export interface GitState {
   commit: string;
-  /** GitHub Actions checks out a commit, so there it comes from the environment. Unset when nothing says. */
+  /** CI checks out a commit, so there it comes from the environment. Unset when nothing says. */
   branch?: string;
   /** There were uncommitted changes, so the commit alone does not say what ran. */
   dirty: boolean;
@@ -49,7 +49,9 @@ function git(...args: string[]): string {
 }
 
 function author(): string | undefined {
-  if (process.env.GITHUB_ACTOR) return process.env.GITHUB_ACTOR;
+  const { GITHUB_ACTOR, GITLAB_USER_LOGIN, CIRCLE_USERNAME, BUILDKITE_BUILD_CREATOR } = process.env;
+  const starter = GITHUB_ACTOR || GITLAB_USER_LOGIN || CIRCLE_USERNAME || BUILDKITE_BUILD_CREATOR;
+  if (starter) return starter;
   try {
     return git('config', 'user.name') || undefined;
   } catch {
@@ -57,20 +59,34 @@ function author(): string | undefined {
   }
 }
 
+/** WRONGTURN_BRANCH is for a CI that is not known here. */
 function branchInCi(): string | undefined {
-  const { GITHUB_HEAD_REF, GITHUB_REF_NAME, GITHUB_REF_TYPE } = process.env;
-  return GITHUB_HEAD_REF || (GITHUB_REF_TYPE === 'branch' ? GITHUB_REF_NAME : undefined);
+  const { env } = process;
+  return (
+    env.WRONGTURN_BRANCH ||
+    env.GITHUB_HEAD_REF ||
+    (env.GITHUB_REF_TYPE === 'branch' ? env.GITHUB_REF_NAME : undefined) ||
+    env.CI_MERGE_REQUEST_SOURCE_BRANCH_NAME ||
+    env.CI_COMMIT_BRANCH ||
+    env.CIRCLE_BRANCH ||
+    env.BUILDKITE_BRANCH ||
+    undefined
+  );
 }
 
-/** GitHub Actions checks out a merge that is in no history. The pull request says which commit is meant. */
-function githubJob(): Pick<RunInfo, 'pr' | 'job' | 'git'> {
-  const { GITHUB_EVENT_PATH, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env;
+/** What the CI says about its job, on GitHub, GitLab, CircleCI and Buildkite. */
+function ciJob(): Pick<RunInfo, 'pr' | 'job' | 'git'> {
+  const { env } = process;
   const state = gitState();
-  const job = GITHUB_RUN_ID && `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
-  const event = GITHUB_EVENT_PATH && existsSync(GITHUB_EVENT_PATH) ? parseJson(readFileSync(GITHUB_EVENT_PATH, 'utf8')) : undefined;
+  const github = env.GITHUB_RUN_ID && `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;
+  const job = github || env.CI_JOB_URL || env.CIRCLE_BUILD_URL || env.BUILDKITE_BUILD_URL || undefined;
+
+  // GitHub Actions checks out a merge that is in no history. The pull request says which commit is meant.
+  const event = env.GITHUB_EVENT_PATH && existsSync(env.GITHUB_EVENT_PATH) ? parseJson(readFileSync(env.GITHUB_EVENT_PATH, 'utf8')) : undefined;
   const request = (event as { pull_request?: { number?: number; head?: { sha?: string } } } | undefined)?.pull_request;
   const commit = request?.head?.sha;
-  return { pr: request?.number, job: job || undefined, git: state && commit ? { ...state, commit } : state };
+  const pr = request?.number ?? (Number(env.CI_MERGE_REQUEST_IID ?? env.BUILDKITE_PULL_REQUEST) || undefined);
+  return { pr, job, git: state && commit ? { ...state, commit } : state };
 }
 
 function gitState(): GitState | undefined {
@@ -100,7 +116,7 @@ export function describeRun(args: string[]): RunInfo {
     args,
     by: author(),
     ci: process.env.CI ? true : undefined,
-    ...githubJob(),
+    ...ciJob(),
   };
 }
 
@@ -158,6 +174,12 @@ export function readSaved(file: string): SavedRun {
   return saved;
 }
 
+/** Whether a run has at least these cases of an eval, on this model. */
+function hasCases({ results }: SavedRun, wanted: Wanted, model: string): boolean {
+  const result = results.find((one) => one.name === wanted.name && one.model === model);
+  return result !== undefined && wanted.cases.every((id) => result.cases.some((one) => one.id === id));
+}
+
 /** Whether a run has all these evals, on this model, over all their cases. */
 export function covers({ args = [], results }: SavedRun, evals: readonly string[], model: string): boolean {
   return (
@@ -166,15 +188,22 @@ export function covers({ args = [], results }: SavedRun, evals: readonly string[
   );
 }
 
-/** The newest run in the history of the same evals and model. */
-export function lastRun(evals: readonly string[], model: string): SavedRun {
+/** An eval, and the ids of the cases that are about to run. */
+export interface Wanted {
+  name: string;
+  cases: string[];
+}
+
+/** The newest run in the history that has what is about to run, on the same model. */
+export function lastRun(evals: readonly Wanted[], model: string): SavedRun {
   const directory = join(STORE, 'runs');
   const names = existsSync(directory) ? readdirSync(directory).filter((name) => name.endsWith('.json')) : [];
   for (const name of names.sort().reverse()) {
     const run = readSaved(join(directory, name));
-    if (covers(run, evals, model)) return run;
+    // A full run counts although a case is new since. One made with `--case` has to have them all.
+    if (covers(run, evals.map(({ name }) => name), model) || evals.every((wanted) => hasCases(run, wanted, model))) return run;
   }
-  throw new UsageError(`No earlier run of ${evals.join(', ')} with model ${model} in ${directory}. Name a file to compare with another`);
+  throw new UsageError(`No earlier run of ${evals.map(({ name }) => name).join(', ')} with model ${model} over these cases in ${directory}. Name a file to compare with another`);
 }
 
 

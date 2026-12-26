@@ -64,6 +64,14 @@ export function defineEval<Input, Output, Expected>(
   return { type: 'eval', ...spec };
 }
 
+/** In dollars per million tokens. */
+export interface Price {
+  input: number;
+  /** Input the provider had in its cache. Default the same as `input`. */
+  cachedInput?: number;
+  output: number;
+}
+
 export interface Config {
   /** Where `*.eval.ts` files live, relative to the config. Default `evals`. */
   evalsDir?: string;
@@ -74,6 +82,8 @@ export interface Config {
   judge?: (modelId: string | undefined) => Judge | undefined;
   /** Extra places results go. The console reporter is always on. */
   reporters?: Reporter[];
+  /** By model id, to show what a run cost: `{ 'openai/gpt-5.4': { input: 1.25, output: 10 } }`. */
+  prices?: Record<string, Price>;
   /** Save every run to `.wrongturn/runs/`. Default true. The files hold inputs and replies. */
   save?: boolean;
   /**

@@ -1,7 +1,7 @@
 import type { Comparison } from './compare.js';
 import { print } from './originals.js';
 import type { LabelReport } from './replay.js';
-import { modelOf, percent, summarise } from './summary.js';
+import { dollars, modelOf, percent, summarise } from './summary.js';
 import type { CaseResult, CaseRun, EvalResult, Reporter, RunTrace } from './types.js';
 
 type Write = (line: string) => void;
@@ -81,6 +81,8 @@ function summaryLines(result: EvalResult): string[] {
   if (inputTokens !== undefined) cost.push(`in ${kTokens(inputTokens)}`);
   if (outputTokens !== undefined) cost.push(`out ${kTokens(outputTokens)}`);
 
+  if (summary.mean.cost !== undefined) cost.push(dollars(summary.mean.cost));
+
   const lines = [
     '',
     `${result.name}: ${result.cases.length} cases, ${runCount} runs, model ${modelOf(result)}${judge}`,
@@ -97,6 +99,7 @@ function summaryLines(result: EvalResult): string[] {
     lines.push(`  ? ${name} could not judge ${count} of ${runCount} runs, which are not in its score`);
   }
   lines.push(`  mean per run: ${cost.join(', ')}`);
+  if (summary.cost !== undefined) lines.push(`  all runs: ${dollars(summary.cost)}, without the judge`);
 
   if (summary.flips.length > 0) lines.push('  flipped between runs:');
   for (const { caseId, scorer, passed, runs } of summary.flips) {
@@ -113,7 +116,7 @@ function summaryLines(result: EvalResult): string[] {
 
 export function comparisonLines(name: string, comparison: Comparison): string[] {
   const { before, after, changes, moves, gone, newlyFailing, recovered, unscored, added, removed } = comparison;
-  const earlier = new Map(before.scorers.map((scorer) => [scorer.name, scorer.mean]));
+  const moved = new Map(moves.map((move) => [move.scorer, move]));
   const later = new Set(after.scorers.map((scorer) => scorer.name));
   const lines = [`${name}, compared with the saved run (cases both have):`];
   const unsure = new Set(moves.filter((move) => !move.real && move.before !== move.after).map(({ scorer }) => scorer));
@@ -127,9 +130,10 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
   }
 
   for (const { name: scorer, mean } of after.scorers) {
-    const was = earlier.get(scorer);
-    const from = was === undefined ? 'new' : percent(was);
-    lines.push(`  ${scorer.padEnd(24)} ${from.padStart(6)} → ${percent(mean)}${unsure.has(scorer) ? '  could be chance' : ''}`);
+    // Over the cases it scored both times: any other mean would compare different cases.
+    const move = moved.get(scorer);
+    const from = move ? percent(move.before) : 'new';
+    lines.push(`  ${scorer.padEnd(24)} ${from.padStart(6)} → ${percent(move?.after ?? mean)}${unsure.has(scorer) ? '  could be chance' : ''}`);
   }
 
   for (const { name: scorer, mean } of before.scorers) {
@@ -141,6 +145,7 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
     ['steps', before.mean.steps, after.mean.steps, (value) => value.toFixed(1)],
     ['input tokens', before.mean.inputTokens, after.mean.inputTokens, kTokens],
     ['output tokens', before.mean.outputTokens, after.mean.outputTokens, kTokens],
+    ['cost', before.mean.cost, after.mean.cost, dollars],
   ];
   for (const [label, was, is, format] of costs) {
     if (was === undefined || is === undefined) continue;

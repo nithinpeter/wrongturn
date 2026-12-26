@@ -63,7 +63,7 @@ it('lists cases that stopped running, and scores that went missing', () => {
   });
   const printed = comparisonLines('support', comparison).join('\n');
   expect(printed).toMatch(/failed runs +1 → 1/);
-  expect(printed).toContain('no longer run: crashes');
+  expect(printed).toContain('failed to run at least once: crashes');
   expect(printed).toMatch(/Gone +100% → not scored/);
 });
 

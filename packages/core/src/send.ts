@@ -2,6 +2,7 @@
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
 
+import { messageOf } from './message-of.js';
 import { originalFetch } from './originals.js';
 import { UsageError } from './usage-error.js';
 
@@ -21,6 +22,18 @@ export function destination(env: NodeJS.ProcessEnv = process.env): Destination |
   return { url: url.replace(/\/+$/, ''), key };
 }
 
+async function reach(url: string, path: string, request: RequestInit): Promise<Response> {
+  try {
+    // Following a redirect would turn a POST into a GET, or take the run to another host.
+    return await originalFetch(url + path, { ...request, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (error) {
+    // `fetch failed` alone says nothing. The cause does: ECONNREFUSED, a certificate, a name.
+    const cause = error instanceof Error && error.cause instanceof Error ? error.cause : error;
+    const { code } = cause as { code?: string };
+    throw new UsageError(`${url} did not answer: ${code ?? messageOf(cause)}`);
+  }
+}
+
 /** The newest run of a branch, for `--compare server:main`. */
 export async function fetchBaseline(
   { url, key }: Destination,
@@ -28,11 +41,7 @@ export async function fetchBaseline(
 ): Promise<unknown> {
   const query = new URLSearchParams({ branch, model });
   for (const name of evals) query.append('eval', name);
-  const response = await originalFetch(`${url}/api/baseline?${query}`, {
-    headers: { authorization: `Bearer ${key}` },
-    redirect: 'manual',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
+  const response = await reach(url, `/api/baseline?${query}`, { headers: { authorization: `Bearer ${key}` } });
   const body = await response.json().catch(() => undefined);
   if (response.ok) return body;
   throw new UsageError((body as { error?: string } | undefined)?.error ?? `${url} answered ${response.status}`);
@@ -40,7 +49,7 @@ export async function fetchBaseline(
 
 /** Takes a run as JSON and returns the address to see it at. */
 export async function sendRun({ url, key }: Destination, run: string): Promise<string> {
-  const response = await originalFetch(`${url}/api/runs`, {
+  const response = await reach(url, '/api/runs', {
     method: 'POST',
     headers: {
       authorization: `Bearer ${key}`,
@@ -48,9 +57,6 @@ export async function sendRun({ url, key }: Destination, run: string): Promise<s
       'content-encoding': 'gzip',
     },
     body: new Uint8Array(await promisify(gzip)(run)),
-    // Following one would turn the POST into a GET, or take the run to another host.
-    redirect: 'manual',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 
   if (response.status >= 300 && response.status < 400) {

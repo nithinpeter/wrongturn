@@ -216,7 +216,7 @@ export async function createApp(options: AppOptions): Promise<Server> {
     const project = await projectOfKey(request);
 
     const run = await readRun(request);
-    const outcome = await store.addRun(project.id, run, project.makesBaselines);
+    const outcome = await store.addRun(project.id, run, project);
     if (outcome === 'too large') throw new HttpError(413, 'The run has too many evals, scorers or long names to list');
     if (outcome === 'differs') {
       await note(request, `key ${project.key}`, project.name, `was refused: tried to change the run ${run.id}`);

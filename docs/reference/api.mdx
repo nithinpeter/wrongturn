@@ -28,6 +28,7 @@ Default-export the result from `wrongturn.config.ts`.
 | `evalsDir?` | Default `evals` |
 | `judge?(modelId)` | Builds the judge, or returns undefined to skip judge scorers |
 | `reporters?` | See [Reporters](../guides/reporters.mdx) |
+| `prices?` | `{ [modelId]: { input, cachedInput?, output } }`, in dollars per million tokens. Shows what runs cost |
 | `save?` | Save every run to `.wrongturn/runs/`. Default true. See [Saved runs](./cli.mdx) |
 | `redact?(text)` | Changes every text of a run before anything shows or keeps it. See [Saved runs](./cli.mdx) |
 
@@ -44,7 +45,7 @@ Default-export the result from `wrongturn.config.ts`.
 
 ### Running from code
 
-- `runEval(definition, { runs, modelId, judge, reporters, redact })` returns an `EvalResult`. For some of the cases, pass `{ ...definition, cases }`.
+- `runEval(definition, { runs, modelId, judge, reporters, redact, prices })` returns an `EvalResult`. For some of the cases, pass `{ ...definition, cases }`.
 - `summarise(cases)` gives scorer means, flips, errors, judgements that could not be made, and mean cost.
 - `consoleReporter(write?)` is the default output.
 - `readable` is a `JSON.stringify` replacer for reporters. It writes functions and patterns as text, where JSON would drop them.

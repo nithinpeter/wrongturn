@@ -302,17 +302,17 @@ export class Store {
   }
 
   /** A run never changes: sending the same one again is fine, and another with its id is refused. */
-  async addRun(project: number, run: SavedRun, baseline: boolean): Promise<'added' | 'there' | 'differs' | 'too large'> {
+  async addRun(project: number, run: SavedRun, key: Pick<KeyedProject, 'key' | 'makesBaselines'>): Promise<'added' | 'there' | 'differs' | 'too large'> {
     const { version: _version, ...info } = listed(run) as ListedRun & { version?: number };
     const evals = info.evals.map((one) => ({ ...one, summary: { ...one.summary, errors: [], flips: [], unjudged: [] } }));
-    const summary = JSON.stringify({ ...info, evals });
+    const summary = JSON.stringify({ ...info, by: info.by ?? `key ${key.key}`, evals });
     if (summary.length > MAX_SUMMARY_CHARACTERS) return 'too large';
 
     const data = JSON.stringify(run);
     const added = await this.#rows(
       `INSERT INTO runs (project_id, id, started_at, branch, baseline, summary, data)
        VALUES ($1, $2, least($3::timestamptz, now()), $4, $5, $6, $7) ON CONFLICT DO NOTHING RETURNING id`,
-      [project, run.id, new Date(run.startedAt).toISOString(), run.git?.branch ?? null, baseline, summary, data]
+      [project, run.id, new Date(run.startedAt).toISOString(), run.git?.branch ?? null, key.makesBaselines, summary, data]
     );
     if (added.length > 0) return 'added';
     const [same] = await this.#rows('SELECT 1 FROM runs WHERE project_id = $1 AND id = $2 AND data = $3', [project, run.id, data]);

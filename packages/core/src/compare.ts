@@ -1,4 +1,4 @@
-import { canTell, isReal, type Pair } from './chance.js';
+import { canTell, isReal, type Pair, STEADY } from './chance.js';
 import { mean, modelOf, percent, ROUNDING, scoresByScorer, summarise, type Summary } from './summary.js';
 import type { CaseResult, EvalResult, ScorerKind } from './types.js';
 
@@ -26,6 +26,8 @@ export interface Comparison {
   models?: { before: string; after: string };
   /** Enough repeats for any drop to be told from chance. */
   canTell: boolean;
+  /** Enough repeats of every case for one that broke to stand out alone. */
+  steady: boolean;
   /** Per case and scorer, worst first. */
   changes: ScoreChange[];
   /** Over the cases both runs have. */
@@ -33,7 +35,7 @@ export interface Comparison {
   after: Summary;
   /** The share of runs that did not throw. */
   ran: Omit<Move, 'scorer' | 'kind'>;
-  /** Cases that ran at least half of the time, and now never do. */
+  /** Cases that ran at least half of the time, and now never do in five tries or more. */
   gone: string[];
   /** Cases that failed to run in one of the two and not in the other. */
   newlyFailing: string[];
@@ -65,6 +67,7 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
     moves: [],
     models: models.before === models.after ? undefined : models,
     canTell: false,
+    steady: shared.every(({ id, runs }) => Math.min(runs.length, earlierById.get(id)!.runs.length) >= STEADY),
     changes: [],
     before: summarise(before.cases.filter((result) => laterIds.has(result.id))),
     after: summarise(shared),
@@ -85,7 +88,7 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
 
     const pair = { before: finished(earlier), after: finished(result) };
     ran.push(pair);
-    if (mean(pair.before) >= 0.5 && mean(pair.after) === 0) comparison.gone.push(caseId);
+    if (mean(pair.before) >= 0.5 && pair.after.length >= STEADY && mean(pair.after) === 0) comparison.gone.push(caseId);
     if (failed(result) && !failed(earlier)) comparison.newlyFailing.push(caseId);
     if (!failed(result) && failed(earlier)) comparison.recovered.push(caseId);
 
@@ -123,9 +126,11 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
  * Why `after` is worse than `before`, or an empty list. For agents that never
  * pass every check: it asks only for no more trouble than the saved run had.
  * Drops that chance explains do not count, and neither do judges. A provider
- * that times out once is chance too; a case that never finishes is not.
+ * that times out once is chance too; a case that never finishes is not. A case
+ * that is gone counts, because that is the easiest way to pass.
  */
-export function regressions(name: string, { moves, before, after, ran, gone }: Comparison): string[] {
+export function regressions(name: string, { moves, before, after, ran, gone, removed }: Comparison, allowRemoved = false): string[] {
+  if (ran.after === 0) return [`${name}: all ${after.errors.length} runs failed. ${after.errors[0]?.error ?? ''}`.trim()];
   const now = new Set(after.scorers.map((scorer) => scorer.name));
   const checks = before.scorers.filter(({ kind }) => kind === 'check');
   return [
@@ -133,6 +138,7 @@ export function regressions(name: string, { moves, before, after, ran, gone }: C
     ...(gone.length === 0 && ran.real && ran.after < ran.before
       ? [`${name}: ${percent(ran.before)} of the runs finished, and now ${percent(ran.after)}`]
       : []),
+    ...(allowRemoved ? [] : removed.map((caseId) => `${name} / ${caseId}: was in the saved run, and is not here. Use --allow-removed if that is meant`)),
     ...(checks.length === 0 ? [`${name}: no check to compare`] : []),
     ...checks.filter((scorer) => !now.has(scorer.name)).map((scorer) => `${name} / ${scorer.name}: scored before, and does not now`),
     ...moves

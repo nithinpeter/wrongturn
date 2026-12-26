@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -212,7 +213,7 @@ it('fails when a check fell since the last run by more than chance explains', ()
     'a.eval.ts': `
       import { check, defineEval, fraction } from 'wrongturn';
       export default defineEval({
-        name: 'a', cases: [{ id: 'one', input: 1, expected: {} }], task: async () => 0,
+        name: 'a', cases: [{ id: 'one', input: 1, expected: {} }, { id: 'two', input: 1, expected: {} }], task: async () => 0,
         scorers: [check('Share', () => fraction(Number(process.env.SHARE), 10, 'some'))],
       });`,
   });
@@ -230,10 +231,50 @@ it('fails when a check fell since the last run by more than chance explains', ()
   expect(worse.output).toContain('a / Share: 100% → 0%');
   expect(readFileSync(join(root, 'report.md'), 'utf8')).toContain('- **one** / Share: 100% → 0%. 5 of 5 fell short. `some`');
 
-  const once = withShare('0', ...flags);
-  expect(once.status).toBe(0);
-  expect(once.output).toContain('too few repeats');
   expect(withShare('0', '--no-worse')).toMatchObject({ status: 2 });
+});
+
+it('says when there are too few repeats to tell', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  cliIn(root, 'run');
+  expect(cliIn(root, 'run', '--compare', 'last', '--no-worse').output).toContain('too few repeats');
+});
+
+it('compares a filtered run with the last one that has its cases', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  cliIn(root, 'run', '--case', 'one');
+  expect(cliIn(root, 'run', '--case', 'one', '--compare', 'last')).toMatchObject({ status: 0 });
+  expect(cliIn(root, 'run', '--case', 'even', '--compare', 'last')).toMatchObject({ status: 2 });
+});
+
+it('does not let a case or an eval disappear', () => {
+  const both = { 'a.eval.ts': evalNamed('a'), 'b.eval.ts': evalNamed('b') };
+  const root = project(both);
+  cliIn(root, 'run', '--runs', '5', '--out', 'all.json');
+  rmSync(join(root, 'evals/b.eval.ts'));
+  writeFileSync(join(root, 'evals/a.eval.ts'), evalNamed('a').replace(/id: 'one'/, "id: 'renamed'"));
+
+  const flags = ['--runs', '5', '--compare', 'all.json', '--no-worse', '--markdown', 'report.md'];
+  const gone = cliIn(root, 'run', ...flags);
+  expect(gone.status).toBe(1);
+  expect(gone.output).toContain('a / one: was in the saved run');
+  expect(gone.output).toContain('b: was in the saved run');
+  expect(readFileSync(join(root, 'report.md'), 'utf8')).toMatch(/not now:\*\* b[\s\S]*not now:\*\* one/);
+  expect(cliIn(root, 'run', ...flags, '--allow-removed').status).toBe(0);
+  // Asked for a part, so the rest is not missing.
+  expect(cliIn(root, 'run', 'a', ...flags, '--case', 'even').status).toBe(0);
+});
+
+it('falls back on another baseline when the server is down', () => {
+  const root = project({ 'a.eval.ts': evalNamed('a') });
+  cliIn(root, 'run', '--out', 'base.json');
+  const down = { WRONGTURN_URL: 'http://127.0.0.1:9', WRONGTURN_API_KEY: 'k' };
+  const alone = cliWith(down, root, 'run', '--compare', 'server:main');
+  expect(alone).toMatchObject({ status: 2 });
+  expect(alone.output).toContain('http://127.0.0.1:9 did not answer');
+  const both = cliWith(down, root, 'run', '--compare', 'server:main', '--compare', 'base.json');
+  expect(both).toMatchObject({ status: 0 });
+  expect(both.output).toContain('Trying base.json');
 });
 
 it('takes several filters', () => {

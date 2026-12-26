@@ -1,8 +1,10 @@
 /** The report for a pull request: what got worse first, and why. */
 import type { Comparison } from './compare.js';
-import { percent, summarise, modelOf } from './summary.js';
+import { dollars, percent, summarise, modelOf } from './summary.js';
 import type { CaseResult, EvalResult } from './types.js';
 
+/** The first line. A workflow finds its own comment by it, and does not write over another's. */
+const REPORT_MARK = '<!-- wrongturn -->';
 const MOST_ITEMS = 20;
 const LONGEST_REASON = 300;
 
@@ -13,6 +15,8 @@ export interface ReportedEval {
 
 export interface Report {
   evals: ReportedEval[];
+  /** Evals the baseline has and this run does not. */
+  removed?: string[];
   /** Why the gate failed. Undefined when nothing was gated. */
   failures?: string[];
   /** What it was compared with, in words. */
@@ -71,6 +75,7 @@ function comparedLines({ result, comparison }: Required<ReportedEval>): string[]
   if (better.length > 0) {
     lines.push('**Got better**', '', ...better.map(({ scorer, before, after }) => `- ${plain(scorer)}: ${percent(before)} → ${percent(after)}`), '');
   }
+  if (comparison.removed.length > 0) lines.push(`**Cases that were there before, and are not now:** ${comparison.removed.map(plain).join(', ')}`, '');
   if (lines.length === 0) lines.push('Nothing moved by more than chance explains.', '');
   if (maybe.length > 0) {
     lines.push(`<details><summary>${maybe.length} smaller drops that could be chance</summary>`, '', ...capped(maybe), '', '</details>', '');
@@ -80,6 +85,8 @@ function comparedLines({ result, comparison }: Required<ReportedEval>): string[]
     ({ scorer, kind, before, after, real: certain }) =>
       `| ${plain(scorer)}${kind === 'judge' ? ' (judge)' : ''} | ${percent(before)} | ${percent(after)} | ${before === after ? '' : certain ? (after < before ? 'worse' : 'better') : 'could be chance'} |`
   );
+  const [was, is] = [comparison.before.mean.cost, comparison.after.mean.cost];
+  if (was !== undefined && is !== undefined) rows.push(`| cost a run | ${dollars(was)} | ${dollars(is)} | |`);
   lines.push('<details><summary>All scores</summary>', '', '| | Before | Now | |', '|---|---:|---:|---|', ...rows, '', '</details>', '');
   return lines;
 }
@@ -99,11 +106,13 @@ function firstRunLines({ result }: ReportedEval): string[] {
   ];
 }
 
-export function markdownReport({ evals, failures, baseline, link }: Report): string {
+export function markdownReport({ evals, removed = [], failures, baseline, link }: Report): string {
   const verdict = failures === undefined ? '' : failures.length > 0 ? ': failed' : ': passed';
-  const lines = [`### Evals${verdict}`, ''];
+  const lines = [REPORT_MARK, `### Evals${verdict}`, ''];
   if (failures && failures.length > 0) lines.push(...capped(failures.map((failure) => `- ${quoted(failure)}`)), '');
   if (baseline) lines.push(`Compared with ${plain(baseline)}.`, '');
+
+  if (removed.length > 0) lines.push(`**Evals that were there before, and are not now:** ${removed.map(plain).join(', ')}`, '');
 
   for (const one of evals) {
     const runs = one.result.cases.reduce((sum, { runs }) => sum + runs.length, 0);

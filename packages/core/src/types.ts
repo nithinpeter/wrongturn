@@ -129,6 +129,8 @@ export interface RunTrace {
   calls?: PathStop[];
   usage?: TokenUsage;
   modelId?: string;
+  /** In dollars, when the config has a price for the model. */
+  cost?: number;
 }
 
 export interface CaseRun {
