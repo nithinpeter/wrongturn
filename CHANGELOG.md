@@ -2,7 +2,7 @@
 
 What changed for people who use `wrongturn`. The [releases](https://github.com/nithinpeter/wrongturn/releases) have the same notes.
 
-## Not released yet
+## 0.4.0
 
 **New**
 

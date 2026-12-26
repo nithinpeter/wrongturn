@@ -277,6 +277,12 @@ it('falls back on another baseline when the server is down', () => {
   expect(both.output).toContain('Trying base.json');
 });
 
+it('explains itself after a command too', () => {
+  const { status, output } = cliIn(SUPPORT, 'run', '--help');
+  expect(status).toBe(0);
+  expect(output).toContain('--no-worse');
+});
+
 it('takes several filters', () => {
   const root = project({ 'a.eval.ts': evalNamed('a') });
   expect(cliIn(root, 'run', '--case', 'one', '--case', 'even').output).toContain('a: 2 cases');
