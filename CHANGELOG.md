@@ -2,6 +2,19 @@
 
 What changed for people who use `wrongturn`. The [releases](https://github.com/nithinpeter/wrongturn/releases) have the same notes.
 
+## 0.5.1
+
+**New**
+
+- `recordedAgent` runs an agent object, such as a `ToolLoopAgent`, on a recording.
+- The report for a pull request names the cases that got better.
+
+**Fixed**
+
+- `--no-worse` missed a check that did not apply to a case before and now always fails there.
+- `wrongturn record` read a call as failed when a database had stored `errorText: null` for it.
+- `calls` says when more calls of a tool were made and failed.
+
 ## 0.5.0
 
 **New**

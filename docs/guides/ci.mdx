@@ -46,7 +46,7 @@ A real model rarely passes every check, and a fixed share is hard to pick. Ask t
 wrongturn run --runs 5 --no-judge --compare evals/baseline.json --no-worse
 ```
 
-This exits 1 when a check fell by more than chance explains, when more runs throw than chance explains, when a case no longer runs at all, or when a check no longer scores. It looks at how much the repeats of each case differ among themselves, so one unlucky repeat, or one timeout of the provider, does not block anyone. Smaller drops are shown as "could be chance". A provider that is down for the whole run fails it, in one line.
+This exits 1 when a check fell by more than chance explains, when more runs throw than chance explains, when a case no longer runs at all, when a check no longer scores, or when a check that did not apply to a case before now fails there every time. It looks at how much the repeats of each case differ among themselves, so one unlucky repeat, or one timeout of the provider, does not block anyone. Smaller drops are shown as "could be chance". A provider that is down for the whole run fails it, in one line.
 
 It also exits 1 when a case or an eval of the saved run is gone, because removing the test that fails is the easiest way to pass. When you mean it, add `--allow-removed`. A case whose input or expectation changed is listed and does not fail anything. A scorer that became more lenient cannot be seen from the scores: review `evals/` like code.
 

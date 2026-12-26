@@ -57,9 +57,20 @@ function comparedLines({ result, comparison }: Required<ReportedEval>): string[]
   const line = ({ caseId, scorer, kind, before, after }: (typeof drops)[number]) =>
     `- **${plain(caseId)}** / ${plain(scorer)}${kind === 'judge' ? ' (judge)' : ''}: ${percent(before)} → ${percent(after)}. ${whyLow(caseOf.get(caseId)!, scorer)}`;
 
-  const worse = drops.filter(({ scorer }) => real.has(scorer)).map(line);
+  const worse = [
+    ...comparison.newlyLow
+      .filter(({ certain }) => certain)
+      .map(({ caseId, scorer }) => `- **${plain(caseId)}** / ${plain(scorer)}: did not apply before, and now 0%. ${whyLow(caseOf.get(caseId)!, scorer)}`),
+    ...drops.filter(({ scorer }) => real.has(scorer)).map(line),
+  ];
   const maybe = drops.filter(({ scorer }) => !real.has(scorer)).map(line);
   const better = comparison.moves.filter((move) => move.real && move.after > move.before);
+  const rises = comparison.changes.filter(({ after, before }) => after > before).toReversed();
+  const rise = ({ caseId, scorer, before, after }: (typeof rises)[number]) => `${plain(caseId)} / ${plain(scorer)}: ${percent(before)} → ${percent(after)}`;
+  const certainly = new Set(better.map(({ scorer }) => scorer));
+  const maybeBetter = rises.filter(
+    ({ scorer, caseId, before, after }) => !certainly.has(scorer) && after - before >= 0.5 && caseOf.get(caseId)!.runs.length >= 3
+  );
   const lines: string[] = [];
 
   const { gone, newlyFailing } = comparison;
@@ -74,8 +85,16 @@ function comparedLines({ result, comparison }: Required<ReportedEval>): string[]
   if (worse.length > 0) lines.push('**Got worse**', '', ...capped(worse), '');
   if (comparison.suspects.length > 0) lines.push('**Look at these.** They could be chance, and could be real', '', ...capped(comparison.suspects.map((one) => `- ${plain(one)}`)), '');
   if (better.length > 0) {
-    lines.push('**Got better**', '', ...better.map(({ scorer, before, after }) => `- ${plain(scorer)}: ${percent(before)} → ${percent(after)}`), '');
+    const inCases = (scorer: string) => rises.filter((one) => one.scorer === scorer).map((one) => `  - ${rise(one)}`);
+    lines.push(
+      '**Got better**',
+      '',
+      ...better.flatMap(({ scorer, before, after }) => [`- ${plain(scorer)}: ${percent(before)} → ${percent(after)}`, ...capped(inCases(scorer))]),
+      ''
+    );
   }
+  if (maybeBetter.length > 0) lines.push('**Looks better.** It could be chance', '', ...capped(maybeBetter.map((one) => `- ${rise(one)}`)), '');
+  if (comparison.recovered.length > 0) lines.push(`**Run again without failing:** ${comparison.recovered.map(plain).join(', ')}`, '');
   if (comparison.edited.length > 0) lines.push(`**The case itself changed** (its input or what it expects): ${comparison.edited.map(plain).join(', ')}`, '');
   if (comparison.removed.length > 0) lines.push(`**Cases that were there before, and are not now:** ${comparison.removed.map(plain).join(', ')}`, '');
   if (lines.length === 0) lines.push('Nothing moved by more than chance explains.', '');

@@ -473,10 +473,10 @@ async function comparePage(beforeId, afterId) {
       h('h1', null, 'What changed'),
       h('div', { class: 'scroll' }, h('table', { style: 'width:auto' }, h('tbody', null, row('Before', before), row('After', after)))),
       comparisons.length === 0 && h('p', null, 'These runs have no eval in common.'),
-      comparisons.map(({ name, moves, models: changed, canTell, changes, before: was, after: is, newlyFailing, recovered, unscored, added, removed, gone, edited }) => {
+      comparisons.map(({ name, moves, models: changed, canTell, changes, before: was, after: is, newlyFailing, recovered, unscored, newlyLow, added, removed, gone, edited }) => {
         const to = (caseId) => h('a', { href: link('compare', beforeId, afterId, name, caseId) }, caseId);
         const byCase = Map.groupBy ? Map.groupBy(changes, ({ caseId }) => caseId) : changes.reduce((map, change) => map.set(change.caseId, [...(map.get(change.caseId) ?? []), change]), new Map());
-        const lists = [['No longer run', gone], ['Failed to run at least once', newlyFailing.filter((caseId) => !gone.includes(caseId))], ['Run again', recovered], ['The case itself changed', edited], ['No longer scored', unscored.map(({ caseId, scorer }) => `${caseId} / ${scorer}`)], ['New cases', added], ['Cases not run', removed]];
+        const lists = [['No longer run', gone], ['Did not apply before, and now fail', newlyLow.map(({ caseId, scorer }) => `${caseId} / ${scorer}`)], ['Failed to run at least once', newlyFailing.filter((caseId) => !gone.includes(caseId))], ['Run again', recovered], ['The case itself changed', edited], ['No longer scored', unscored.map(({ caseId, scorer }) => `${caseId} / ${scorer}`)], ['New cases', added], ['Cases not run', removed]];
         return [
           h('h2', null, name),
           changed && h('p', { class: 'wrong' }, `The runs used different models, ${changed.before} and ${changed.after}, so this is not only about the code.`),

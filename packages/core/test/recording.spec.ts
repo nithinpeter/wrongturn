@@ -1,11 +1,11 @@
 import { AIMessage, HumanMessage, mapChatMessagesToStoredMessages, SystemMessage, ToolMessage } from '@langchain/core/messages';
-import { generateText, isStepCount, type ModelMessage, tool } from 'ai';
+import { generateText, isStepCount, type ModelMessage, tool, ToolLoopAgent } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { runAgent } from '../src/ai-sdk.js';
-import { recordedAnswers, recordedTools, recordingOf } from '../src/recording.js';
+import { recordedAgent, recordedAnswers, recordedTools, recordingOf } from '../src/recording.js';
 
 type Reply = { text: string } | { tool: string; input: unknown };
 
@@ -94,6 +94,28 @@ it('takes a turn from the messages of the AI SDK, and runs the harness on it wit
   expect(JSON.stringify(trace.sent)).toContain('Order FK-1 for $64');
   expect(JSON.stringify(trace.sent)).not.toContain('undefined');
   expect(JSON.stringify(trace.sent)).toContain('"Error: too late"');
+});
+
+it('stands in for the tools of an agent object, and leaves the agent as it was', async () => {
+  const { ran, tools } = liveTools();
+  const saying = () => modelSaying({ tool: 'findOrder', input: { id: 'FK-1' } }, { text: 'Hm.' });
+  const agent = new ToolLoopAgent({ model: saying(), tools });
+  const recording = { calls: [{ name: 'findOrder', input: { id: 'FK-1' }, output: 'from then' }], outputs: 'read' as const };
+  const trace = await runAgent(recordedAgent(agent, recording), { messages: [question] });
+  expect(trace.toolCalls).toMatchObject([{ output: 'from then' }]);
+  expect(ran).toEqual([]);
+  expect(agent.tools).toBe(tools);
+  expect(() => recordedAgent({ generate: () => {} }, recording)).toThrow('cannot find the tools');
+});
+
+it('goes by the state of a call, not by columns a database filled with null', () => {
+  const part = { type: 'tool-edit', toolCallId: 'a', input: {}, output: null, errorText: null, state: 'output-available' };
+  const callOf = (change: object) =>
+    recordingOf([{ role: 'user', parts: [{ type: 'text', text: 'Edit' }] }, { role: 'assistant', parts: [{ ...part, ...change }] }]).calls[0];
+  expect(callOf({ output: { ok: true } })).toEqual({ name: 'edit', input: {}, output: { ok: true } });
+  expect(callOf({})).toEqual({ name: 'edit', input: {}, output: null });
+  expect(callOf({ state: 'output-error', errorText: 'locked' })).toEqual({ name: 'edit', input: {}, error: 'locked' });
+  expect(callOf({ state: 'input-available' })).toEqual({ name: 'edit', input: {} });
 });
 
 it('leaves the live tools alone, and answers the rest from fixtures when told to', async () => {

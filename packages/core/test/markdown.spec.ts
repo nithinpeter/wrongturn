@@ -40,3 +40,10 @@ it('lists what fell short when there is nothing to compare with', () => {
   expect(markdownReport({ evals: [{ result: resultWith(0, 'no refund') }] })).toContain('3 of 3 fell short. `no refund`');
   expect(markdownReport({ evals: [{ result: resultWith(1, 'ok') }] })).toContain('Every score was full.');
 });
+
+it('names the case that got better, also when it is not certain', () => {
+  const after = resultWith(1, 'fine');
+  const report = markdownReport({ evals: [{ result: after, comparison: compareResults(resultWith(0, 'bad'), after) }] });
+  expect(report).toMatch(/(Got|Looks) better[\s\S]*refund \\\| late \/ Ledger: 0% → 100%/);
+  expect(report).not.toContain('Nothing moved');
+});

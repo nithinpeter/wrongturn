@@ -45,6 +45,8 @@ export interface Comparison {
   recovered: string[];
   /** Scored before and not now, though the case ran and the scorer still scores others. */
   unscored: { caseId: string; scorer: string }[];
+  /** Checks that did not apply to a case before, though it ran, and now mostly fail in it. */
+  newlyLow: { caseId: string; scorer: string; after: number; certain: boolean }[];
   /** Cases whose input or expectation is not what it was, so that their scores do not compare like with like. */
   edited: string[];
   added: string[];
@@ -87,11 +89,13 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
     newlyFailing: [],
     recovered: [],
     unscored: [],
+    newlyLow: [],
     edited: shared.filter((result) => asked(result) !== asked(earlierById.get(result.id)!)).map(({ id }) => id),
     added: after.cases.filter((result) => !earlierById.has(result.id)).map(({ id }) => id),
     removed: before.cases.filter((result) => !laterIds.has(result.id)).map(({ id }) => id),
   };
   const ran: Pair[] = [];
+  const scoredBefore = new Set(before.cases.flatMap((result) => [...scoresByScorer(result).keys()]));
   const stillScoring = new Set(comparison.after.scorers.map((scorer) => scorer.name));
 
   for (const result of shared) {
@@ -108,7 +112,18 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
     if (!failed(result) && failed(earlier)) comparison.recovered.push(caseId);
 
     const scoresNow = scoresByScorer(result);
-    for (const [scorer, { kind, scores }] of scoresByScorer(earlier)) {
+    const scoresThen = scoresByScorer(earlier);
+    for (const [scorer, { kind, scores }] of scoresNow) {
+      // A new scorer, or a case that now expects more, was somebody's choice.
+      if (kind !== 'check' || scoresThen.has(scorer) || !scoredBefore.has(scorer) || comparison.edited.includes(caseId)) continue;
+      const ranBefore = pair.before.filter((one) => one === 1).length;
+      const share = mean(scores);
+      if (ranBefore === 0 || scores.length < 3 || share > 0.5) continue;
+      const certain = ranBefore >= STEADY && scores.length >= STEADY && share === 0;
+      comparison.newlyLow.push({ caseId, scorer, after: share, certain });
+      if (!certain) comparison.suspects.push(`${caseId} / ${scorer}: did not apply before, and now ${percent(share)}`);
+    }
+    for (const [scorer, { kind, scores }] of scoresThen) {
       const now = scoresNow.get(scorer);
 
       if (now) {
@@ -151,7 +166,7 @@ export function compareResults(before: EvalResult, after: EvalResult): Compariso
  * that times out once is chance too; a case that never finishes is not. A case
  * that is gone counts, because that is the easiest way to pass.
  */
-export function regressions(name: string, { moves, before, after, ran, gone, removed }: Comparison, allowRemoved = false): string[] {
+export function regressions(name: string, { moves, before, after, ran, gone, removed, newlyLow }: Comparison, allowRemoved = false): string[] {
   if (ran.after === 0) return [`${name}: all ${after.errors.length} runs failed. ${after.errors[0]?.error ?? ''}`.trim()];
   const now = new Set(after.scorers.map((scorer) => scorer.name));
   const checks = before.scorers.filter(({ kind }) => kind === 'check');
@@ -166,5 +181,8 @@ export function regressions(name: string, { moves, before, after, ran, gone, rem
     ...moves
       .filter((move) => move.kind === 'check' && move.real && move.after < move.before)
       .map((move) => `${name} / ${move.scorer}: ${percent(move.before)} → ${percent(move.after)}`),
+    ...newlyLow
+      .filter(({ certain }) => certain)
+      .map(({ caseId, scorer }) => `${name} / ${caseId} / ${scorer}: did not apply before, and now 0%`),
   ];
 }

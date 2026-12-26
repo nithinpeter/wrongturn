@@ -52,6 +52,12 @@ export async function run(input: Recording): Promise<AgentTrace> {
 }
 ```
 
+If your harness is an agent object, such as the SDK's `ToolLoopAgent`, `recordedAgent` does the same for it and leaves the agent itself as it is:
+
+```ts
+return runAgent(recordedAgent(agent, input), { messages: input.messages as ModelMessage[] });
+```
+
 Give these cases an eval of their own if your other cases use [fixtures](./fixtures.mdx). Then run it, and see it fail before you fix anything.
 
 `messages` are in the format they were recorded in. If you store the messages of a page, convert them as your route does, with `convertToModelMessages`.

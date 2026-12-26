@@ -88,8 +88,10 @@ function addPart(said: Said, part: Fields): void {
     if (!isFields(call) || call.toolCallId === undefined) return;
     const id = call.toolCallId;
     said.calls.push({ id, name: call.toolName ?? type.slice('tool-'.length), input: call.input ?? call.args });
-    if (call.errorText !== undefined) said.results.push({ id, error: call.errorText });
-    else if (call.output !== undefined || call.result !== undefined) said.results.push({ id, output: call.output ?? call.result });
+    // The state decides: a database gives back null for what was never set.
+    const { state } = call;
+    if (state === 'output-error' || state === 'output-denied') said.results.push({ id, error: call.errorText ?? call.approval?.reason ?? (state === 'output-denied' ? 'denied' : 'failed') });
+    else if (state === 'output-available' || state === 'result') said.results.push({ id, output: call.output ?? call.result ?? null });
   }
 }
 
@@ -211,6 +213,19 @@ export function recordedAnswers(
     // A copy, because the harness may change what it gets.
     return structuredClone(call.output);
   };
+}
+
+/**
+ * An agent object, such as the AI SDK's `ToolLoopAgent`, with its tools
+ * answering from the recording. The agent itself is not changed.
+ */
+export function recordedAgent<Agent extends object>(agent: Agent, recording: Pick<Recording, 'calls' | 'outputs'>, options?: RecordedToolsOptions): Agent {
+  const { settings } = agent as { settings?: { tools?: object } };
+  // Without this, the real tools would run and nobody would notice.
+  if (!settings?.tools) throw new Error('recordedAgent cannot find the tools of this agent. Give it recordedTools where you build it');
+  return Object.create(agent, {
+    settings: { value: { ...settings, tools: recordedTools(settings.tools, recording, options) } },
+  }) as Agent;
 }
 
 export interface RecordedToolsOptions extends AnswerOptions {

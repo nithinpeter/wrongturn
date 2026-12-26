@@ -167,6 +167,7 @@ export function comparisonLines(name: string, comparison: Comparison): string[] 
       `  ${mark} ${change.caseId} / ${change.scorer}: ${percent(change.before)} → ${percent(change.after)}`
     );
   }
+  for (const { caseId, scorer, after: now } of comparison.newlyLow) lines.push(`  ↓ ${caseId} / ${scorer}: did not apply before → ${percent(now)}`);
   if (gone.length > 0) lines.push(`  ✗ no longer run: ${gone.join(', ')}`);
   const sometimes = newlyFailing.filter((caseId) => !gone.includes(caseId));
   if (sometimes.length > 0) lines.push(`  ✗ failed to run at least once: ${sometimes.join(', ')}`);

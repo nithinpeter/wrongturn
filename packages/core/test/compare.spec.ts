@@ -99,3 +99,25 @@ it('points at a large drop in one case that it cannot be sure of', () => {
   expect(regressions('shop', comparison)).toEqual([]);
   expect(comparison.suspects).toEqual(['a / Holds: 100% → 40%']);
 });
+
+it('sees a check fail in a case it did not apply to before', () => {
+  const five = [1, 1, 1, 1, 1];
+  const quiet = (from: EvalResult, id: string) => {
+    for (const run of from.cases.find((one) => one.id === id)!.runs) run.scores = [];
+    return from;
+  };
+  const before = () => quiet(result({ a: five, b: five }, 1), 'a');
+
+  const broke = compareResults(before(), result({ a: [0, 0, 0, 0, 0], b: five }, 1));
+  expect(regressions('shop', broke)).toEqual(['shop / a / Holds: did not apply before, and now 0%']);
+  const mostly = compareResults(before(), result({ a: [0, 0, 0, 0, 1], b: five }, 1));
+  expect(regressions('shop', mostly)).toEqual([]);
+  expect(mostly.suspects).toEqual(['a / Holds: did not apply before, and now 20%']);
+  expect(compareResults(before(), result({ a: five, b: five }, 1)).newlyLow).toEqual([]);
+
+  // Asked for on purpose: the case changed, or no case had this scorer.
+  const edited = result({ a: [0, 0, 0, 0, 0], b: five }, 1);
+  edited.cases[0]!.expected = { more: true };
+  expect(compareResults(before(), edited).newlyLow).toEqual([]);
+  expect(compareResults(quiet(before(), 'b'), result({ a: [0, 0, 0, 0, 0], b: five }, 1)).newlyLow).toEqual([]);
+});
