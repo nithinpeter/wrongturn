@@ -1,0 +1,39 @@
+{
+  "name": "wrongturn",
+  "version": "0.13.0",
+  "license": "MIT",
+  "description": "Evals for your AI agent, as code: rules over the traces you already have, and a golden dataset.",
+  "repository": { "type": "git", "url": "git+https://github.com/nithinpeter/wrongturn.git" },
+  "homepage": "https://wrongturn.westringia.com",
+  "bugs": "https://github.com/nithinpeter/wrongturn/issues",
+  "author": "Nithin Peter",
+  "keywords": ["llm", "evals", "agents", "langfuse", "opentelemetry", "testing"],
+  "type": "module",
+  "packageManager": "pnpm@12.21.0",
+  "engines": { "node": ">=22.18" },
+  "bin": { "wrongturn": "./bin/wrongturn.js" },
+  "files": ["bin", "dist"],
+  "scripts": {
+    "prepack": "pnpm build",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "pnpm build && vitest run",
+    "check": "pnpm typecheck && pnpm test"
+  },
+  "dependencies": {
+    "@standard-schema/spec": "^1.1.0",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@ai-sdk/otel": "1.0.208",
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/otlp-transformer": "^0.303.0",
+    "@opentelemetry/resources": "^3.2.0",
+    "@opentelemetry/sdk-trace-base": "^2.12.0",
+    "@types/node": "^24.0.0",
+    "ai": "^7.1.17",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "zod": "^4.6.7"
+  }
+}
