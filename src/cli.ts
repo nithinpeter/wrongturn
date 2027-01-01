@@ -1,4 +1,5 @@
 import { existsSync, globSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { basename, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -21,6 +22,9 @@ import { resultsOf } from './spans.js';
 import { gateFailures, percent } from './summary.js';
 import type { EvalResult, Judge } from './types.js';
 import { UsageError } from './usage-error.js';
+
+// Node gives each address of a host 250 ms to connect, which is too little on a slow network.
+setDefaultAutoSelectFamilyAttemptTimeout(5_000);
 
 const EVALS = 'evals';
 
