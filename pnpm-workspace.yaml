@@ -1,2 +1,5 @@
 packages:
   - cloud
+  - site
+allowBuilds:
+  esbuild: true

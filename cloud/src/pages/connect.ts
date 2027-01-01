@@ -1,4 +1,4 @@
-/** How to get from nothing to a check every night. The same steps as in docs/quickstart.md. */
+/** How to get from nothing to a check every night. The same steps as in site/src/content/docs/quickstart.md. */
 import type { Project } from '../store.js';
 import { copyable, home, html, main, page, type Place, set, SITE } from './html.js';
 

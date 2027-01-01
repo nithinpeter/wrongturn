@@ -138,6 +138,7 @@ async function check(args: string[]): Promise<number> {
     for (const agent of missing) printError(`${noneOf(agent, results, ` in ${when}`)}. If that is fine, use --allow-empty`);
     if (reports.some(isBroken) || (missing.length > 0 && !flags['allow-empty'])) isGood = false;
     markdown += checkMarkdown(reports, when, { ...shown, details: flags.details ?? false }) + missing.map((agent) => `No conversation of ${agent ?? 'any agent'} in ${when}.\n`).join('\n');
+    if (isCloud && reports.some(isBroken)) markdown += 'To keep one as a golden case: `npx wrongturn add-case` and its link.\n';
   }
   if (flags.markdown) writeFileSync(flags.markdown, markdown);
   return isGood ? 0 : 1;

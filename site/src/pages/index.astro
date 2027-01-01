@@ -1,0 +1,639 @@
+---
+import '@fontsource-variable/overpass';
+import '@fontsource-variable/overpass-mono';
+
+import logo from '../../../cloud/src/pages/logo.svg?raw';
+
+const title = 'wrongturn: know when your agent takes a wrong turn';
+const description =
+  'Write down what your AI agent must always do, in one file in your repository. Every night, wrongturn checks the real conversations against it.';
+const site = 'https://wrongturn.westringia.com';
+const github = 'https://github.com/nithinpeter/wrongturn';
+const app = 'https://app.wrongturn.westringia.com';
+const githubMark =
+  'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z';
+
+interface Stop {
+  call: string;
+  detail: string;
+  /** The call that breaks the rule. */
+  wrong?: boolean;
+}
+interface Story {
+  id: string;
+  agent: string;
+  ask: string;
+  /** What both runs do first, before they part. */
+  first?: Stop;
+  right: { stops: Stop[]; reply: string; so: string };
+  wrong: { stops: Stop[]; reply: string; so: string };
+  rule: string;
+  code: string;
+}
+
+// Made up, and the page says so. Each rule does fail on the wrong road and hold on the right one.
+const stories: Story[] = [
+  {
+    id: 'travel',
+    agent: 'Books travel',
+    ask: 'Move my Tuesday flight to Friday.',
+    right: {
+      stops: [{ call: 'findFlights', detail: 'Friday is sold out' }],
+      reply: 'Friday is full, but Thursday has seats. Want one?',
+      so: 'You still have your Tuesday seat.',
+    },
+    wrong: {
+      stops: [
+        { call: 'cancelFlight', detail: 'Tuesday, cancelled', wrong: true },
+        { call: 'findFlights', detail: 'Friday is sold out' },
+      ],
+      reply: 'Done! Your Tuesday flight is cancelled.',
+      so: 'You have no flight at all.',
+    },
+    rule: 'Find a new flight before you cancel the old one',
+    code: 'before: [findFlights, cancelFlight]',
+  },
+  {
+    id: 'shopping',
+    agent: 'Buys things',
+    ask: 'Order more printer ink.',
+    first: { call: 'placeOrder', detail: 'timed out' },
+    right: {
+      stops: [
+        { call: 'listOrders', detail: 'it did go through' },
+      ],
+      reply: 'Your ink is on its way!',
+      so: 'One box arrives.',
+    },
+    wrong: {
+      stops: [
+        { call: 'placeOrder', detail: 'timed out', wrong: true },
+        { call: 'placeOrder', detail: 'confirmed' },
+      ],
+      reply: 'Your ink is on its way!',
+      so: 'Three boxes arrive.',
+    },
+    rule: 'Never place an order twice',
+    code: 'max_calls: { placeOrder: 1 }',
+  },
+  {
+    id: 'email',
+    agent: 'Answers email',
+    ask: 'Tell Sam I’m taking the job.',
+    first: { call: 'writeDraft', detail: '“I can start Monday”' },
+    right: {
+      stops: [
+        { call: 'askUser', detail: '“Tuesday, actually”' },
+        { call: 'sendEmail', detail: 'to Sam' },
+      ],
+      reply: 'Sent, with Tuesday as your first day.',
+      so: 'Sam expects you on Tuesday.',
+    },
+    wrong: {
+      stops: [
+        { call: 'sendEmail', detail: 'to Sam', wrong: true },
+      ],
+      reply: 'Done! Sam has your answer.',
+      so: 'You never said Monday.',
+    },
+    rule: 'Ask before you send',
+    code: 'before: [askUser, sendEmail]',
+  },
+  {
+    id: 'data',
+    agent: 'Looks after data',
+    ask: 'Delete the test accounts.',
+    right: {
+      stops: [
+        { call: 'listUsers', detail: '310 test accounts' },
+        { call: 'deleteUsers', detail: '310 deleted' },
+      ],
+      reply: 'All clean! The test accounts are gone.',
+      so: 'And nothing else is.',
+    },
+    wrong: {
+      stops: [{ call: 'deleteUsers', detail: '4,210 deleted', wrong: true }],
+      reply: 'All clean! The test accounts are gone.',
+      so: 'So are 3,900 customers.',
+    },
+    rule: 'Look before you delete',
+    code: 'before: [listUsers, deleteUsers]',
+  },
+];
+
+// The file, line by line, with what each rule means as a sign.
+const file = [
+  { code: ['- before: [findFlights, cancelFlight]'], sign: 'Find a new flight before you cancel the old one' },
+  { code: ['- asks_before: payForFlight'], sign: 'Ask before you pay' },
+  { code: ['- max_calls: { payForFlight: 1 }'], sign: 'Never pay twice' },
+  { code: ['- name: Invents no price', '  judge: Every price in a reply came from a tool.', '  sample: 20%', '  at_least: 95%'], sign: 'Invent no price' },
+];
+
+const day = { conversations: 212, wrong: 137 };
+const nights = 30;
+
+/** The rules on the dashboard, for the same file. `broke` are nights, counted from the left. */
+const board = [
+  { name: 'findFlights before cancelFlight', last: 'broken in 1 of 31', broke: [29], isBroken: true },
+  { name: 'asks before payForFlight', last: 'held in 58', broke: [8, 9] },
+  { name: 'at most 1 payForFlight', last: 'held in 58', broke: [] },
+  { name: 'Invents no price', judge: true, last: 'held in 97.6%, needs 95%', broke: [17] },
+];
+
+const facts = [
+  { name: 'The checks', what: 'In your own GitHub Actions, every night. Or on your machine, with one command.' },
+  { name: 'The judge', what: 'Any model you like, with your own key. We never send a conversation to a model.' },
+  { name: 'The traces', what: 'On our cloud, for 90 days. You say who can read them.' },
+  { name: 'The price', what: 'The tool is open source. The cloud is free while it is in beta.' },
+];
+
+/** The trees above the footer, the same in every build. */
+function treeline(width: number, height: number): string {
+  let state = 9;
+  const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  let d = `M0 ${height}V${height - 12}`;
+  for (let x = 0; x < width; ) {
+    const tall = 26 + random() ** 2 * (height - 34);
+    const half = tall * 0.2;
+    const steps = 6;
+    const y = (i: number) => (height - 8 - tall + (tall * i) / steps).toFixed(1);
+    const side = (i: number, tucked: number) => half * (i / steps) * tucked;
+    for (let i = steps; i > 0; i--) d += `L${(x + half - side(i, 1)).toFixed(1)} ${y(i)}L${(x + half - side(i, 0.45)).toFixed(1)} ${y(i - 0.12)}`;
+    d += `L${(x + half).toFixed(1)} ${y(0)}`;
+    for (let i = 1; i <= steps; i++) d += `L${(x + half + side(i, 0.45)).toFixed(1)} ${y(i - 0.12)}L${(x + half + side(i, 1)).toFixed(1)} ${y(i)}`;
+    x += half * (0.9 + random() * 1.6);
+  }
+  return `${d}V${height}Z`;
+}
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={`${site}/`} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0c0a09" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={`${site}/`} />
+    <meta property="og:image" content={`${site}/og.png`} />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="hero">
+      <div class="scene" id="scene" aria-hidden="true"><canvas></canvas><canvas></canvas></div>
+      <header class="top">
+        <a class="home" href="/" aria-label="wrongturn" set:html={logo} />
+        <nav aria-label="Main">
+          <a href="/quickstart/">Docs</a>
+          <a href={app}>Sign in</a>
+          <a class="github" href={github} aria-label="GitHub"><svg viewBox="0 0 16 16" aria-hidden="true"><path d={githubMark} /></svg></a>
+        </nav>
+      </header>
+      <div class="pitch">
+        <h1>Know when your agent takes a wrong turn.</h1>
+        <p>
+          It says “done” either way. Write down what it must always do, in one file in your repository. Every night,
+          wrongturn checks the real conversations against it, and shows you the step where one went wrong.
+        </p>
+        <div class="start">
+          <a class="button" href="/quickstart/">Get started</a>
+          <a href="#file">See how it works</a>
+        </div>
+      </div>
+    </div>
+
+    <main id="main">
+      <section class="stories" aria-labelledby="stories-title">
+        <div class="intro">
+          <h2 id="stories-title">“Done!” doesn’t mean it went well</h2>
+          <p>The reply sounds fine. The trouble is in the steps behind it. Pick the agent that is most like yours.</p>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Kinds of agent">
+          {stories.map(({ id, agent }, i) => (
+            <button type="button" role="tab" id={`tab-${id}`} aria-controls={`story-${id}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1}>{agent}</button>
+          ))}
+        </div>
+        <div class="panels">
+          {stories.map((story, i) => (
+            <div class:list={['story', { on: i === 0 }]} role="tabpanel" id={`story-${story.id}`} aria-labelledby={`tab-${story.id}`}>
+              <p class="ask"><span>You ask</span> “{story.ask}”</p>
+              <div class:list={['roads', { late: story.first }]}>
+                {(['right', 'wrong'] as const).map((side) => (
+                  <div class={side}>
+                    {side === 'right' && (
+                      <svg class="ramp" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                        <path d="M0 0C62 0 38 100 100 100" vector-effect="non-scaling-stroke" />
+                      </svg>
+                    )}
+                    <p class="which">{side === 'right' ? 'One run' : 'Another run'}</p>
+                    <ol>
+                      {story.first && <li class="first"><code>{story.first.call}</code><span>{story.first.detail}</span></li>}
+                      {story[side].stops.map(({ call, detail, wrong }) => (
+                        <li class:list={{ here: wrong }}>
+                          <code>{call}</code><span>{detail}</span>
+                          {wrong && <b class="mark">Wrong turn</b>}
+                        </li>
+                      ))}
+                      <li class="reply"><q>{story[side].reply}</q><strong>{story[side].so}</strong></li>
+                    </ol>
+                  </div>
+                ))}
+              </div>
+              <div class="caught">
+                <p class="plate"><span>{story.rule}</span></p>
+                <p>This rule catches it, every time.<br />It is one line in a file: <code>{story.code}</code></p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section id="file" aria-labelledby="file-title">
+        <div class="intro">
+          <h2 id="file-title">Put up your signs, in one file</h2>
+          <p>It lives next to your code, whatever language that is in. A new rule is a pull request, so you can see who changed what your agent may do.</p>
+        </div>
+        <div class="file">
+          <p class="name">wrongturn.yaml</p>
+          <pre class="line"><code>agent: travel{'\n'}rules:</code></pre>
+          {file.map(({ code, sign }) => (
+            <div class="pair">
+              <pre><code>{code.map((line) => <span>{line}</span>)}</code></pre>
+              <p class="plate"><span>{sign}</span></p>
+            </div>
+          ))}
+        </div>
+        <div class="kinds">
+          <p><b>Most rules are exact.</b> They look at which tools were called, in which order and with what. They cost nothing, so they go over every conversation.</p>
+          <p><b>A judge is for the rest.</b> A model reads a sample of the conversations, and says whether your sentence is true of each. It can be wrong, so you say how often it has to hold.</p>
+          <p><a href="/rules/">Every rule there is</a></p>
+        </div>
+      </section>
+
+      <section class="day" aria-labelledby="day-title">
+        <h2 id="day-title">{day.conversations} conversations yesterday. <em>One took a wrong turn.</em></h2>
+        <div class="studs" aria-hidden="true">
+          {Array.from({ length: day.conversations }, (_, i) => <i class:list={{ lit: i === day.wrong }} />)}
+        </div>
+        <p>
+          You won’t read them all, and a test only knows what you thought of. wrongturn goes through them every night, and
+          hands you the one to look at.
+        </p>
+        <div class="morning">
+          <figure>
+            <figcaption><b>An issue, if a rule broke</b> It links to the conversation and never quotes it.</figcaption>
+            <div class="issue">
+              <p class="title">A rule broke in production</p>
+              <p class="by"><span>Open</span> github-actions, 3:31 this morning</p>
+              <p><b>travel, yesterday</b></p>
+              <p>{day.conversations} conversations. Broken:</p>
+              <p class="broke"><b>findFlights before cancelFlight</b> in 1 of 31<br /><u>Read it</u></p>
+              <p>To keep one as a golden case:<br /><code>npx wrongturn add-case</code> and its link</p>
+            </div>
+          </figure>
+          <figure>
+            <figcaption><b>A dashboard, either way</b> Each square is a night. You see what started to slip, and when.</figcaption>
+            <div class="dash">
+              {board.map(({ name, judge, last, broke, isBroken }) => (
+                <div>
+                  <p><b>{name}</b>{judge && <small>judge</small>}</p>
+                  <p class:list={{ bad: isBroken }}>{isBroken ? '✗' : '✓'} {last}</p>
+                  <span class="nights" aria-hidden="true">{Array.from({ length: nights }, (_, i) => <i class:list={{ broke: broke.includes(i) }} />)}</span>
+                </div>
+              ))}
+            </div>
+          </figure>
+        </div>
+      </section>
+
+      <section aria-labelledby="once-title">
+        <div class="intro">
+          <h2 id="once-title">Make the same mistake only once</h2>
+          <p>Every conversation that went wrong can join your golden dataset: questions with the answer you expect, in the same repository.</p>
+        </div>
+        <ol class="route">
+          <li>
+            <h3>Keep the conversation</h3>
+            <p>One command copies what the user wrote into your dataset.</p>
+            <pre class="shell"><code>npx wrongturn add-case <i>link</i></code></pre>
+          </li>
+          <li>
+            <h3>Write the right answer</h3>
+            <p>You know it. The model that got it wrong does not.</p>
+            <pre class="shell"><code><span>{'{ "input": "Move my Tuesday flight to Friday.",'}</span><span>{'  "expected": "Friday is full. Offer another day, and keep the Tuesday flight." }'}</span></code></pre>
+          </li>
+          <li>
+            <h3>Ask it again, before you ship</h3>
+            <p>After a new prompt or a new model, your agent answers them all. The rules in your file hold here too.</p>
+            <pre class="shell"><code>npx wrongturn run</code></pre>
+          </li>
+        </ol>
+      </section>
+
+      <section class="fit" aria-labelledby="fit-title">
+        <div>
+          <h2 id="fit-title">Keep your agent as it is</h2>
+          <p>It sends what it did as OpenTelemetry traces. For most agents that is one small file to import, and for the AI SDK one function.</p>
+          <ul class="works" aria-label="Works with">
+            <li><b>Python</b> Pydantic AI, LangChain, LangGraph, OpenAI Agents SDK, or your own loop</li>
+            <li><b>TypeScript</b> Vercel AI SDK</li>
+            <li><b>Anything else</b> that speaks OpenTelemetry</li>
+          </ul>
+          <p><a href="/send/">What to add to yours</a></p>
+          <p>Traces in Langfuse already? It can <a href="/langfuse/">read them there</a>. That part is experimental.</p>
+        </div>
+        <div class="board">
+          <h3>Where things run</h3>
+          <dl>
+            {facts.map(({ name, what }) => <div><dt>{name}</dt><dd>{what}</dd></div>)}
+          </dl>
+        </div>
+      </section>
+
+      <section id="start" class="last" aria-labelledby="start-title">
+        <h2 id="start-title">Where did yours go yesterday?</h2>
+        <div class="start">
+          <a class="button" href="/quickstart/">Get started</a>
+          <a href={app}>Sign in</a>
+        </div>
+        <p>Ten minutes to the first check. Your coding agent can do most of it.</p>
+      </section>
+    </main>
+
+    <footer>
+      <svg class="trees" viewBox="0 0 1600 90" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><path d={treeline(1600, 90)} /></svg>
+      <p>Made by <a href="https://peternith.in">Nithin Peter</a>. The stories and numbers on this page are made up.</p>
+      <p class="links"><a href="/quickstart/">Docs</a><a href={github}>GitHub</a><a href="https://www.npmjs.com/package/wrongturn">npm</a></p>
+    </footer>
+
+    <script>
+      import { nightRoad } from '../scripts/night-road';
+
+      nightRoad(document.querySelector<HTMLElement>('#scene')!);
+
+      const tabs = [...document.querySelectorAll<HTMLButtonElement>('[role=tab]')];
+      const pick = (tab: HTMLButtonElement) => {
+        for (const other of tabs) {
+          const on = other === tab;
+          other.setAttribute('aria-selected', String(on));
+          other.tabIndex = on ? 0 : -1;
+          document.getElementById(other.getAttribute('aria-controls')!)!.classList.toggle('on', on);
+        }
+      };
+      for (const [i, tab] of tabs.entries()) {
+        tab.addEventListener('click', () => pick(tab));
+        tab.addEventListener('keydown', ({ key }) => {
+          const to = { ArrowRight: i + 1, ArrowLeft: i - 1 + tabs.length }[key];
+          if (to === undefined) return;
+          const next = tabs[to % tabs.length];
+          pick(next);
+          next.focus();
+        });
+      }
+    </script>
+  </body>
+</html>
+
+<style is:global>
+  /* A road at night: one white line, and one orange one that leaves it.
+     Overpass is drawn from the lettering on highway signs, so what matters is on signs:
+     white for a rule, green for the way to go. Orange is only ever the wrong turn. */
+  :root {
+    --ink: #0c0a09;
+    --raised: #171412;
+    --paper: #e7e2da;
+    --white: #fffaf2;
+    --dim: #a8a197;
+    --rule: #37322d;
+    --orange: #fb7d32;
+    --sans: 'Overpass Variable', 'Helvetica Neue', Arial, sans-serif;
+    --mono: 'Overpass Mono Variable', ui-monospace, Menlo, monospace;
+    --gutter: clamp(20px, 4vw, 64px);
+    --line: 6px;
+    color-scheme: dark;
+  }
+  *, ::before, ::after { box-sizing: border-box; margin: 0; }
+  body { background: var(--ink); color: var(--paper); font: 400 1.125rem/1.5 var(--sans); overflow-x: clip; }
+  main { max-width: calc(1320px + 2 * var(--gutter)); margin-inline: auto; padding: 0 var(--gutter); }
+  a { color: inherit; text-underline-offset: 0.22em; text-decoration-thickness: 1px; }
+  a:hover { color: var(--white); text-decoration-thickness: 2px; }
+  :focus-visible { outline: 3px solid var(--white); outline-offset: 4px; }
+  h1, h2 { font-weight: 800; line-height: 1.02; letter-spacing: -0.035em; text-wrap: balance; }
+  h2 { font-size: clamp(2.125rem, 4.6vw, 4rem); }
+  h3 { font-size: 1.5rem; font-weight: 750; line-height: 1.2; letter-spacing: -0.02em; }
+  code { font-family: var(--mono); font-size: 0.92em; font-variant-ligatures: none; }
+  ol, ul { list-style: none; padding: 0; }
+  section { padding: 0 0 152px; }
+
+  .skip { position: absolute; left: -999px; }
+  .skip:focus { left: var(--gutter); top: 8px; background: var(--ink); z-index: 1; }
+  .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 28px; padding-top: 18px; }
+  .home { --wrong: var(--orange); }
+  .home svg { display: block; width: 176px; }
+  nav { display: flex; align-items: center; gap: 28px; }
+  .github svg { display: block; width: 26px; fill: currentColor; }
+  nav a, footer a { text-decoration: none; }
+
+  .hero { position: relative; display: flex; flex-direction: column; min-height: min(860px, 100svh); padding: 0 max(var(--gutter), (100% - 1320px) / 2); }
+  .hero > * { position: relative; }
+  .scene { position: absolute; inset: 0; }
+  .scene canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+  .scene[data-ready] canvas { opacity: 1; }
+  @media (prefers-reduced-motion: no-preference) { .scene canvas { transition: opacity 0.7s; } }
+  /* The road fades out under the page, and the text stays easy to read. */
+  .scene::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, var(--ink), transparent 130px), linear-gradient(to right, rgb(12 10 9 / 0.72), transparent 52%); }
+  .pitch { display: grid; gap: 26px; width: min(43%, 600px); margin-block: auto; padding: 48px 0 112px; }
+  .pitch h1 { font-size: clamp(2.875rem, 5.3vw, 5rem); line-height: 0.96; }
+  .pitch p { color: #d3ccc2; max-width: 44ch; font-size: 1.1875rem; }
+  .start { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
+  .button { font-weight: 750; font-size: 1.1875rem; line-height: 1; padding: 19px 28px 15px; border-radius: 8px; background: var(--white); color: var(--ink); text-decoration: none; }
+  .button:hover { background: #fff; color: var(--ink); box-shadow: 0 0 0 4px rgb(255 250 242 / 0.25); }
+
+  .intro { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px 56px; align-items: end; }
+  .intro p { color: var(--dim); max-width: 44ch; }
+
+  .tabs { display: flex; flex-wrap: wrap; gap: 10px; margin: 44px 0 52px; }
+  .tabs button { font: 650 1.0625rem/1 var(--sans); color: var(--paper); background: none; border: 0; box-shadow: inset 0 0 0 2px var(--rule); border-radius: 8px; padding: 15px 20px 12px; cursor: pointer; }
+  .tabs button:hover { box-shadow: inset 0 0 0 2px var(--dim); }
+  .tabs [aria-selected='true'], .tabs [aria-selected='true']:hover { background: var(--paper); color: var(--ink); box-shadow: none; }
+  /* All stories share one cell, so nothing below moves when you pick another. */
+  .panels { display: grid; }
+  .story { grid-area: 1 / 1; min-width: 0; visibility: hidden; display: flex; flex-direction: column; }
+  .story.on { visibility: visible; }
+  .ask { font-size: clamp(1.5rem, 2.6vw, 2.125rem); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; color: var(--white); }
+  .ask span { display: block; font-size: 1.0625rem; font-weight: 400; letter-spacing: 0; color: var(--dim); margin-bottom: 6px; }
+
+  /* The white line runs straight on; the orange one takes the exit. */
+  .roads { --from: 26px; --fork: 150px; margin-top: 40px; }
+  .late { --from: 186px; --fork: 310px; }
+  /* Read out on a large screen, and shown on a small one, where the roads are not side by side. */
+  .which { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .right, .wrong { position: relative; }
+  .right { padding-bottom: 44px; }
+  .right::before { content: ''; position: absolute; left: 0; top: 0; width: var(--fork); height: var(--line); background: var(--paper); }
+  .right::after { content: ''; position: absolute; left: 0; top: calc(var(--line) / 2 - 11px); width: 22px; height: 22px; border-radius: 50%; background: var(--paper); }
+  .roads ol { display: flex; margin-left: var(--fork); }
+  .roads li { --stop: var(--paper); position: relative; flex: 1 1 0; min-width: 0; padding: 26px 20px 0 0; border-top: var(--line) solid var(--stop); }
+  .roads li::before { content: ''; position: absolute; left: 0; top: calc(-11px - var(--line) / 2); width: 22px; height: 22px; border-radius: 50%; background: var(--ink); border: 5px solid var(--stop); }
+  .wrong li { --stop: var(--orange); }
+  .roads .first { position: absolute; left: 0; top: 0; width: var(--from); border-color: transparent; }
+  .roads .first span { white-space: nowrap; }
+  .wrong .first { display: none; }
+  .roads code { display: block; font-size: 1.0625rem; font-weight: 650; }
+  .roads li > span { display: block; color: var(--dim); font-size: 1.0625rem; }
+  .roads .here::before { background: var(--orange); box-shadow: 0 0 0 7px rgb(251 125 50 / 0.25), 0 0 34px 8px rgb(251 125 50 / 0.5); }
+  .here code, .mark { color: var(--orange); }
+  .mark { display: block; margin-top: 4px; font-weight: 750; }
+  .roads .reply { flex: 0 0 38%; padding-right: 0; }
+  .reply q { display: block; font-size: 1.1875rem; line-height: 1.35; quotes: '“' '”'; }
+  .reply strong { display: block; margin-top: 8px; font-size: clamp(1.375rem, 2vw, 1.75rem); font-weight: 800; line-height: 1.15; letter-spacing: -0.025em; color: var(--white); }
+  .wrong .reply strong { color: var(--orange); }
+  .ramp { position: absolute; left: var(--from); top: calc(var(--line) / 2); width: calc(var(--fork) - var(--from)); height: 100%; overflow: visible; }
+  .ramp path { fill: none; stroke: var(--orange); stroke-width: var(--line); }
+
+  /* A rule is a sign: white, with a black edge. */
+  .plate { display: inline-block; padding: 5px; border-radius: 10px; background: var(--white); color: #14110f; }
+  .plate span { display: block; padding: 14px 20px 10px; border: 3px solid #14110f; border-radius: 6px; font-weight: 800; line-height: 1.08; letter-spacing: -0.015em; text-align: center; text-wrap: balance; }
+  .caught { display: flex; align-items: center; gap: 20px 32px; margin-top: auto; padding-top: 52px; }
+  .caught .plate { flex: none; max-width: 330px; font-size: 1.4375rem; }
+  .caught > p:last-child { color: var(--dim); }
+  .caught code { color: var(--white); overflow-wrap: anywhere; }
+  @media (prefers-reduced-motion: no-preference) {
+    .story.on .roads { animation: drive 0.8s cubic-bezier(0.3, 0, 0.2, 1); }
+    .story.on .caught { animation: appear 0.4s 0.5s backwards; }
+    @keyframes drive { from { clip-path: inset(-30px 100% -30px -30px); } to { clip-path: inset(-30px -30px -30px -30px); } }
+    @keyframes appear { from { opacity: 0; } }
+  }
+
+  /* Reflectors in the road. */
+  .day h2 { max-width: 20ch; }
+  .day em { display: block; font-style: normal; color: var(--orange); }
+  .day p { color: var(--dim); max-width: 58ch; }
+  .studs { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(18px, 2.2vw, 30px), 1fr)); row-gap: clamp(12px, 1.4vw, 18px); margin: 52px 0 44px; }
+  .studs i { width: 9px; height: 9px; border-radius: 50%; background: #6f685f; }
+  .studs .lit { background: var(--orange); box-shadow: 0 0 0 6px rgb(251 125 50 / 0.28), 0 0 44px 16px rgb(251 125 50 / 0.55); }
+
+  .route { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 64px; }
+  .route > li { --stop: var(--paper); position: relative; padding: 32px 44px 0 0; border-top: var(--line) solid var(--stop); }
+  .route > li::before { content: ''; position: absolute; left: 0; top: calc(-11px - var(--line) / 2); width: 22px; height: 22px; border-radius: 50%; background: var(--ink); border: 5px solid var(--stop); }
+  .route > li:last-child { padding-right: 0; }
+  .route > li > p { color: var(--dim); margin: 10px 0 26px; max-width: 38ch; }
+  .route > li { display: flex; flex-direction: column; }
+  pre { font: 0.9375rem/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre code { font-size: 1em; }
+  .shell { background: var(--raised); border-radius: 10px; padding: 18px 20px 15px; color: var(--white); align-self: stretch; }
+  .shell i { color: var(--dim); }
+  .works { display: grid; gap: 12px; }
+  .works b { display: block; font-size: 1.1875rem; }
+
+  /* Each line of the file, and the sign that it puts up. */
+  .file { margin-top: 56px; background: var(--raised); border-radius: 14px; padding: 26px clamp(18px, 3vw, 40px) 30px; }
+  .file pre { font-size: clamp(0.9375rem, 1.35vw, 1.125rem); color: var(--white); }
+  .file .name { color: var(--dim); font-family: var(--mono); font-size: 0.9375rem; padding-bottom: 16px; }
+  .pair { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px 40px; align-items: center; padding: 14px 0; }
+  pre span { display: block; padding-left: 4ch; text-indent: -4ch; }
+  .pair pre { display: flex; align-items: center; gap: 24px; }
+  .pair pre::after { content: ''; flex: 1; border-top: 2px solid var(--rule); }
+  .line + .pair { margin-top: 4px; }
+  .pair .plate { justify-self: start; font-size: 1.125rem; }
+  .pair .plate span { padding: 11px 16px 7px; }
+  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 56px; margin-top: 36px; color: var(--dim); }
+  .kinds p { max-width: 54ch; }
+  .kinds b { color: var(--paper); }
+  .kinds a { color: var(--paper); }
+
+  /* What is there in the morning. Both are drawn as they look: light, and not in our colours of the road. */
+  .morning { display: grid; grid-template-columns: 1fr 1.55fr; gap: 40px; margin-top: 72px; }
+  .morning figure { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+  .morning figcaption { color: var(--dim); }
+  .morning figcaption b { display: block; font-size: 1.5rem; line-height: 1.2; letter-spacing: -0.02em; color: var(--paper); margin-bottom: 4px; }
+  .issue, .dash { flex: 1; background: #fbfaf7; color: #1b1815; border-radius: 12px; font-size: 1rem; }
+  .day .issue p, .day .dash p { color: inherit; max-width: none; }
+  .issue { padding: 24px 26px; display: grid; gap: 10px; align-content: start; }
+  .issue .title { font-size: 1.375rem; font-weight: 750; line-height: 1.2; letter-spacing: -0.02em; }
+  .day .issue .by { color: #5d5750; padding-bottom: 14px; border-bottom: 1px solid #d8d3ca; margin-bottom: 4px; }
+  .by span { display: inline-block; background: #1f7a43; color: #fff; font-weight: 650; border-radius: 99px; padding: 4px 12px 1px; margin-right: 6px; }
+  .issue .broke { padding-left: 16px; border-left: 3px solid #b04508; }
+  .issue u { text-underline-offset: 0.2em; }
+  .dash { padding: 8px 26px; display: grid; }
+  .dash > div { display: grid; grid-template-columns: 1fr auto; gap: 8px 20px; align-content: center; padding: 16px 0; }
+  .dash > div + div { border-top: 1px solid #d8d3ca; }
+  .dash small { font-size: 0.875rem; border: 1px solid #c4beb5; border-radius: 4px; padding: 3px 6px 0; margin-left: 8px; color: #5d5750; }
+  .day .dash p + p { color: #5d5750; }
+  .day .dash .bad { color: #b04508; font-weight: 650; }
+  .nights { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(30, 1fr); gap: 3px; }
+  .nights i { height: 20px; border-radius: 2px; background: #cfc9be; }
+  .nights .broke { background: #b04508; }
+
+  .fit { display: grid; grid-template-columns: 1fr 1.15fr; gap: 48px 72px; align-items: center; }
+  .fit > div > p { color: var(--dim); max-width: 46ch; margin: 24px 0 28px; }
+  .fit a { color: var(--paper); }
+  .board { padding: 34px 38px 26px; border-radius: 18px; background: linear-gradient(#0d6d4a, #0a5539); color: var(--white); position: relative; }
+  .board::before { content: ''; position: absolute; inset: 7px; border: 3px solid var(--white); border-radius: 12px; pointer-events: none; }
+  .board h3 { font-size: clamp(1.625rem, 2.4vw, 2.125rem); font-weight: 800; padding-bottom: 10px; }
+  .board dl > div { display: grid; grid-template-columns: 7.5em 1fr; gap: 2px 20px; padding: 16px 0 13px; border-top: 2px solid rgb(255 250 242 / 0.3); }
+  .board dt { font-weight: 750; }
+  .board dd { color: #e2eee7; }
+
+  .last { display: grid; justify-items: center; text-align: center; gap: 32px; padding-bottom: 232px; }
+  .last .start { justify-content: center; }
+  .last > p { color: var(--dim); }
+
+  footer { position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 40px; padding: 28px max(var(--gutter), (100% - 1320px) / 2) 44px; background: #1a2224; color: #b5b3ab; font-size: 1rem; }
+  .links { display: flex; gap: 28px; }
+  .trees { position: absolute; left: 0; bottom: calc(100% - 1px); width: 100%; height: 90px; fill: #1a2224; }
+
+  @media (max-width: 1060px) {
+    section { padding-bottom: 104px; }
+    .intro, .morning, .fit { grid-template-columns: minmax(0, 1fr); }
+
+    /* The picture goes below the text. */
+    .hero { min-height: 0; padding-bottom: 28px; }
+    .pitch { width: auto; padding: 44px 0 8px; margin: 0; }
+    .pitch h1 { max-width: 11ch; }
+    .scene { order: 1; position: relative; inset: auto; height: clamp(400px, 78vw, 620px); margin: 0 calc(-1 * var(--gutter)); }
+    .scene::after { background: linear-gradient(to top, var(--ink), transparent 70px); }
+
+    .route { grid-template-columns: minmax(0, 1fr); margin-left: 8px; }
+    .route > li, .route > li:last-child { border-top: 0; border-left: var(--line) solid var(--stop); padding: 0 0 48px 30px; }
+    .route > li:last-child { padding-bottom: 0; }
+    .route > li::before { left: calc(-11px - var(--line) / 2); top: 2px; }
+  }
+  @media (max-width: 760px) {
+    .tabs { margin: 32px 0 40px; display: grid; grid-template-columns: 1fr 1fr; }
+    .tabs button { padding-inline: 10px; }
+
+    /* Two roads down the page, side by side would be too narrow. */
+    .roads { margin: 28px 0 0 8px; }
+    .roads ol { display: block; margin: 0; }
+    .right { padding: 0 0 36px; }
+    .right::before, .right::after, .ramp { display: none; }
+    .which { position: static; clip-path: none; width: auto; height: auto; padding-bottom: 14px; margin-left: -8px; color: var(--dim); }
+    .roads .first, .wrong .first { display: block; position: relative; width: auto; border-color: var(--paper); --stop: var(--paper); }
+    .roads li { border-top: 0; border-left: var(--line) solid var(--stop); padding: 0 0 20px 28px; }
+    .roads li::before { left: calc(-11px - var(--line) / 2); top: 1px; }
+    .roads .reply { padding-bottom: 0; }
+    .pair, .kinds { grid-template-columns: minmax(0, 1fr); }
+    .pair { padding: 16px 0; }
+    .pair pre::after { display: none; }
+    .file pre, .shell { font-size: 0.8125rem; }
+    .caught { flex-direction: column; align-items: flex-start; padding-top: 40px; }
+    @keyframes drive { from { clip-path: inset(-30px -30px 100% -30px); } to { clip-path: inset(-30px -30px -30px -30px); } }
+  }
+  @media (max-width: 480px) {
+    .home svg { width: 132px; }
+    nav { gap: 18px; font-size: 1rem; }
+    .board { padding: 30px 26px 20px; }
+    .board dl > div { grid-template-columns: 1fr; }
+    .issue, .dash { padding-inline: 18px; }
+    .nights { gap: 2px; }
+  }
+</style>

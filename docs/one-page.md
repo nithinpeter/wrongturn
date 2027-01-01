@@ -17,7 +17,6 @@ Nobody knows the right answer to a question a customer has not asked yet. You do
 ```yaml
 # wrongturn.yaml
 agent: support
-traces: langfuse
 rules:
   - before: [verify_identity, change_address]
   - asks_before: cancel_order
@@ -47,22 +46,22 @@ rules:
 {"input": "Refund order B-2", "expected": "No, it is outside the 30 days."}
 ```
 
-It is optional, and you do not have to invent 50 questions on the first day. Start with the rules. When production shows a mistake, add that question with the right answer, and you will see if it comes back.
+It is optional, and you do not have to invent 50 questions on the first day. Start with the rules. When production shows a mistake, `wrongturn add-case` makes a case of that conversation, and you write the right answer.
 
 A change to the rules or the dataset is a pull request, like any other change.
 
 ## Where the traces come from
 
-- **From where they are:** Langfuse or Braintrust, with a read key. Nothing changes in your agent.
+- **From us:** point your agent's OpenTelemetry at our cloud. It keeps the traces, and shows the conversations and what the checks found.
+- **From Langfuse,** with a read key. Nothing changes in your agent. Experimental.
 - **From a file** of OpenTelemetry traces.
-- **From us,** if you have nothing yet: point your agent's OpenTelemetry at wrongturn, hosted or on your own server.
 
 ## Where it runs
 
 - **Every night in your CI,** over yesterday's real conversations. It opens an issue when something broke, with links to the conversations.
 - **On every pull request,** over what your agent does in your own tests, and on the golden dataset. Exact rules can stop a merge. On the golden dataset a judge only reports, because it can be wrong.
 
-The rules are the same file at night, in your tests and on the golden dataset. Judges use your own model key, in your CI. If your traces stay where they are, we never see them.
+The rules are the same file at night, in your tests and on the golden dataset. Judges use your own model key, in your CI. No model runs on our cloud.
 
 wrongturn finds mistakes after they happen. A limit that one tool can enforce, such as a maximum refund, belongs in that tool. This is for what no single tool can see: the order of things, asking first, and whether what the agent said is what it did.
 
@@ -72,7 +71,7 @@ The tool is open source and free. You pay only if we host your traces.
 
 ## Where it is today
 
-Working: rules, judges, the golden dataset, checks in pull requests, traces from a file or from our server.
+Working: rules, judges, the golden dataset, the nightly check that opens an issue, the cloud with its dashboard, checks in pull requests.
 Built, not yet tried with a real project: reading from Langfuse.
-Not built: reading from Braintrust. In the older version, and to be moved here: the nightly job that opens an issue.
+Not built: reading from Braintrust, and a server of your own.
 No outside team uses it in production yet.

@@ -5,10 +5,10 @@ Written on 1 January 2027, when this repository started. The product is on [one 
 ## What we decided
 
 - **Terraform for agent evals.** What an agent must do is written in files that are committed and reviewed, not set up in a dashboard.
-- **Traces stay where they are.** We read them from Langfuse, and later Braintrust. Sending them to us is for those who have nothing yet.
+- **The cloud comes first.** Agents send their traces to it, and it shows what the checks found. Langfuse, Braintrust and a server of your own come later.
 - **Two pieces.** Rules hold for every real conversation. A golden dataset has the answers for questions we know. Production finds a mistake, and it becomes a golden case.
 - **Judges run where the user's key is**, which is their CI. No model runs on our cloud.
-- **Not a dashboard.** No charts of cost and latency, no prompts to manage.
+- **The dashboard shows what the checks found.** The checks are not set up there. No charts of cost and latency, no prompts to manage.
 
 ## Why
 
@@ -22,14 +22,13 @@ Five simulated reviewers (all on one model, so weak evidence) gave the earlier i
 
 ## Next
 
-1. **Try Langfuse with a real project.** The reader is written after their source and tested against made-up answers. How tool calls look in real traces is the main risk.
-2. **Ask three people who run an agent:** would you use this if it read the traces you already have?
-3. The GitHub Action that checks every night and opens an issue. It is in the legacy repository.
-4. Release to npm from here, and new docs.
-5. Braintrust, when somebody asks. It has a query API, and no standard field for a conversation.
+1. **Ask three people who run an agent** to set it up, and watch where they stop.
+2. Read and correct what a judge said.
+3. Langfuse with a real project, then Braintrust. How tool calls look in real traces is the main risk.
+4. A server of your own.
 
-Later, perhaps: tell when behaviour changes without a rule for it, by counting. Read and correct what a judge said.
+Later, perhaps: tell when behaviour changes without a rule for it, by counting.
 
 ## What stayed in the old repository
 
-[wrongturn-legacy](https://github.com/nithinpeter/wrongturn-legacy) has the cloud and the self-hosted server, which still run from there, the docs site, the example agents, the local viewer, evals in TypeScript, and comparing two runs. From it came the rules, the judge, the reader of OpenTelemetry traces, `catch`, and the YAML evals. Take more only when a user needs it.
+[wrongturn-legacy](https://github.com/nithinpeter/wrongturn-legacy) has the self-hosted server, the code of the example agents, the local viewer, evals in TypeScript, and comparing two runs. Take more only when a user needs it.
