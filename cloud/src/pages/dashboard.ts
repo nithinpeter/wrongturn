@@ -46,10 +46,20 @@ section.part { margin: 2.25rem 0 0; }
 .list tr:has(a.title:hover) { background: var(--raised); } .list a.title:hover b { text-decoration-color: currentColor; }
 .list .num, .list th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .why { display: block; font-size: .875rem; color: var(--soft); overflow-wrap: anywhere; max-width: 100ch; }
+.meta { display: none; }
 .more { margin: .9rem 0 0; }
 .by-day { max-width: 40rem; }
 .filter { display: inline-flex; gap: .6rem; align-items: baseline; border: 1px solid var(--field); border-radius: 4px; padding: .15rem .6rem; margin: 0 0 1rem; }
+@media (max-width: 44rem), (pointer: coarse) {
+  /* A day is narrow, so its square is taller, and the gap beside it counts too. */
+  .strip > * { height: 2.25rem; } .strip a, .bars a { position: relative; } .strip a::after, .bars a::after { content: ''; position: absolute; inset: 0 -1px; }
+  .now a, .more > a, .by-day a { display: inline-block; padding: .6rem 0; } .now a { margin: -.6rem 0; } .by-day td { vertical-align: middle; padding-block: .1rem; }
+  .list { --pad: .75rem; }
+}
 @media (max-width: 44rem) {
+  .list.by-day th.num { white-space: normal; vertical-align: bottom; }
+  .meta { display: block; font-size: .875rem; color: var(--soft); }
+  .filter { display: flex; width: fit-content; max-width: 100%; overflow-wrap: anywhere; } .filter a { flex: none; }
   /* The days go below the rule, so that the newest are on the screen. */
   .rules thead { display: none; } .rules tr { display: grid; grid-template-columns: 1fr auto; column-gap: 1rem; border-bottom: 1px solid var(--line); padding: .3rem 0 .6rem; }
   .rules th, .rules td { border: 0; padding: .3rem 0; } .rules td:last-child { grid-column: 1 / -1; } .rules .now { white-space: normal; text-align: right; max-width: 11rem; }
@@ -127,8 +137,9 @@ function ruleTable(project: Project, all: string[], days: Map<string, Day>): Htm
 <p class="key"><span><i class="ok"></i>Held</span><span><i class="bad"></i>Broke</span><span><i class="quiet"></i>Did not come up</span><span><i class="none"></i>Not checked</span></p>`;
 }
 
-const row = (project: Project, line: Line, broke: Broke[], more: Html) => html`<tr>
-<td class="any"><a class="title" href="${home(project)}/c/${line.traceId}"><b>${line.title}</b>${broke.map(({ rule, reason }) => html`<span class="why"><span class="wrong">✗ ${rule}.</span> ${reason.slice(0, 240)}</span>`)}</a></td>${more}</tr>`;
+/** `about` is what the columns say that a small screen has no room for. */
+const row = (project: Project, line: Line, broke: Broke[], about: string, more: Html) => html`<tr>
+<td class="any"><a class="title" href="${home(project)}/c/${line.traceId}"><b>${line.title}</b>${broke.map(({ rule, reason }) => html`<span class="why"><span class="wrong">✗ ${rule}.</span> ${reason.slice(0, 240)}</span>`)}${about && html`<span class="meta">${about}</span>`}</a></td>${more}</tr>`;
 
 const list = (heads: Html, rows: Html[]) => html`<div class="scroll"><table class="list"><thead><tr><th>Conversation</th>${heads}</tr></thead><tbody>${rows}</tbody></table></div>`;
 
@@ -155,7 +166,7 @@ export function dashboardPage(place: Place, project: Project, all: string[], fou
 <section class="part"><h2>Rules</h2>${checkedAt ? ruleTable(project, all, days) : html`<p>They are in your repository, and run on your machine or in your CI.</p><p><a class="button" href="${home(project)}/connect#rules">Write the first rules</a></p>`}</section>
 ${(broken.length > 0 || (checkedAt && !waiting)) && html`<section class="part" id="broken"><h2>What broke last</h2>${
     broken.length > 0
-      ? list(html`${hasAgent && html`<th class="wide">Agent</th>`}<th>Day</th>`, shown.map(({ day, line, broke }) => row(project, line, broke, html`${hasAgent && html`<td class="wide nowrap">${line.agent}</td>`}<td class="nowrap">${shortDay(day)}</td>`)))
+      ? list(html`${hasAgent && html`<th class="wide">Agent</th>`}<th>Day</th>`, shown.map(({ day, line, broke }) => row(project, line, broke, hasAgent ? line.agent : '', html`${hasAgent && html`<td class="wide nowrap">${line.agent}</td>`}<td class="nowrap">${shortDay(day)}</td>`)))
       : html`<p class="soft">No conversation broke a rule in the last ${all.length} days.</p>`}
 ${shown.length < broken.length && html`<p class="more"><a href="${home(project)}?broken=all#broken">Show all ${broken.length}</a></p>`}</section>`}
 <section class="part"><h2>Days</h2>${chart(project, all, days)}
@@ -179,7 +190,7 @@ ${mine.length > 0 && html`<p>${plural(mine.length, 'conversation')}, ${mine.filt
 ${[...day.warnings, ...notes].map(problem)}
 ${what && html`<p class="filter">${what} <a href="${linkTo(project, day.day)}">Show all</a></p>`}
 ${shown.length > 0
-    ? list(html`${hasAgent && html`<th class="wide">Agent</th>`}<th class="num wide">Messages</th><th class="num wide">Tool calls</th><th class="num wide">Time</th>`, shown.map((line) => row(project, line, broke.get(line.traceId) ?? [], html`${hasAgent && html`<td class="wide nowrap">${line.agent}</td>`}<td class="num wide">${line.messages}</td><td class="num wide">${line.calls}</td><td class="num wide">${duration(line.ms)}</td>`)))
+    ? list(html`${hasAgent && html`<th class="wide">Agent</th>`}<th class="num wide">Messages</th><th class="num wide">Tool calls</th><th class="num wide">Time</th>`, shown.map((line) => row(project, line, broke.get(line.traceId) ?? [], [hasAgent && line.agent, plural(line.messages, 'message'), plural(line.calls, 'tool call'), duration(line.ms)].filter(Boolean).join(' · '), html`${hasAgent && html`<td class="wide nowrap">${line.agent}</td>`}<td class="num wide">${line.messages}</td><td class="num wide">${line.calls}</td><td class="num wide">${duration(line.ms)}</td>`)))
     : html`<p class="soft">${day.lines ? 'No conversations.' : reload}</p>`}
 ${shown.length < sorted.length && html`<p class="more"><a href="${linkTo(project, day.day, { agent: filter.agent, rule: filter.rule, all: '1' })}">Show all ${sorted.length.toLocaleString('en')}</a></p>`}
 ${isOwner && day.lines && day.lines.length > 0 && html`<p style="margin-top:2.5rem">${sure({ id: 'delete-day', name: 'Delete this day', kind: 'danger', text: `This deletes every conversation of ${shortDay(day.day)}, and what the checks found in them. It cannot be undone.`, action: `${home(project)}/day/${day.day}/delete`, does: 'Delete for good' })}</p>`}`));

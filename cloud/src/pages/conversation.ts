@@ -30,6 +30,8 @@ const STYLE = `
 .path details > div { padding: .5rem 0 .75rem; }
 .path pre { background: var(--raised); border-radius: 4px; padding: .7rem .9rem; margin: .2rem 0 .8rem; max-height: 24rem; overflow: auto; }
 @media (max-width: 70rem) { .talk { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 44rem), (pointer: coarse) { .path li { padding-bottom: 1.1rem; } .path summary { position: relative; margin: 0; padding: 0; } .path summary::after { content: ''; position: absolute; inset: -.55rem 0; } }
+@media (max-width: 44rem) { .path pre { white-space: pre-wrap; overflow-wrap: anywhere; } }
 `;
 
 const textOf = (value: unknown) => {

@@ -52,8 +52,8 @@ export function settingsPage(place: Place, project: Project, { person, role, lim
   const isOwner = role === 'owner';
   const fresh = (Object.entries(newKeys) as [KeyKind, string][]).map(([kind, key]) => html`<p>New key to ${KIND_NAMES[kind].toLowerCase()}. Copy it now, as it is not shown again.</p>${copyable(key, 'key')}`);
 
-  const keyList = html`${fresh}<div class="scroll"><table><thead><tr><th>Key</th><th>For</th><th class="wide">Created by</th><th>Last used</th><th></th></tr></thead><tbody>
-${keys.map(({ id, kind, prefix, by, lastUsedAt }) => html`<tr><td class="nowrap"><code>${prefix}…</code></td><td>${KIND_NAMES[kind]}</td><td class="wide">${by}</td><td>${lastUsedAt ? ago(lastUsedAt) : html`<span class="soft">never</span>`}</td>
+  const keyList = html`${fresh}<div class="scroll"><table class="cards"><thead><tr><th>Key</th><th>For</th><th>Created by</th><th>Last used</th><th></th></tr></thead><tbody>
+${keys.map(({ id, kind, prefix, by, lastUsedAt }) => html`<tr><td class="nowrap"><code>${prefix}…</code></td><td>${KIND_NAMES[kind]}</td><td><span class="narrow">Created by </span>${by}</td><td><span class="narrow">Last used: </span>${lastUsedAt ? ago(lastUsedAt) : html`<span class="soft">never</span>`}</td>
 <td class="act">${sure({ id: `revoke-${id}`, name: 'Revoke', text: kind === 'send' ? 'Agents that use this key can no longer send traces.' : 'Checks that use this key stop working.', action: `${at}/keys/${id}/revoke`, does: 'Revoke key' })}</td></tr>`)}
 </tbody></table></div>
 <form class="row" method="post" action="${at}/keys"><label>New key <select name="kind"><option value="send">Send traces</option><option value="check">Run checks</option></select></label><button class="outline">Create key</button></form>`;
@@ -67,7 +67,7 @@ ${keys.map(({ id, kind, prefix, by, lastUsedAt }) => html`<tr><td class="nowrap"
     return html`${isOwner && !isMe && member.role === 'member' && sure({ id: `owner-${member.id}`, name: 'Make owner', text: `${member.name} will be able to remove people and delete the project.`, action: `${path}/owner`, does: 'Make owner' })}
 ${sure({ id: `remove-${member.id}`, name: isMe ? 'Leave' : 'Remove', text: `${isMe ? 'You lose' : `${member.name} loses`} access, and the keys ${isMe ? 'you' : 'they'} created stop working.`, action: `${path}/remove`, does: isMe ? 'Leave project' : 'Remove' })}`;
   };
-  const memberList = html`<div class="scroll"><table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead><tbody>
+  const memberList = html`<div class="scroll"><table class="cards"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead><tbody>
 ${members.map((member) => html`<tr><td>${member.name}</td><td class="any">${member.email || html`<span class="soft">private</span>`}${!member.emailVerified && member.email && html` <span class="wrong small nowrap">not verified</span>`}</td><td>${member.role}</td><td class="act">${actions(member)}</td></tr>`)}
 </tbody></table></div>
 ${invite ? html`<p style="margin-top:1rem">Send this to one person. It works once, for ${limits.inviteDays} days.</p>${copyable(invite, 'invite')}` : isOwner && html`<form class="row" method="post" action="${at}/invites"><button class="outline">Invite someone</button></form>`}`;

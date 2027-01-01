@@ -432,6 +432,8 @@ function treeline(width: number, height: number): string {
   nav { display: flex; align-items: center; gap: 28px; }
   .github svg { display: block; width: 26px; fill: currentColor; }
   nav a, footer a { text-decoration: none; }
+  /* Large enough for a finger, without moving anything. */
+  nav a, .links a, .start a:not(.button) { padding-block: 10px; margin-block: -10px; }
 
   .hero { position: relative; display: flex; flex-direction: column; min-height: min(860px, 100svh); padding: 0 max(var(--gutter), (100% - 1320px) / 2); }
   .hero > * { position: relative; }
@@ -615,5 +617,6 @@ function treeline(width: number, height: number): string {
     .board dl > div { grid-template-columns: 1fr; }
     .issue, .dash { padding-inline: 18px; }
     .nights { gap: 2px; }
+    .dash p + p { text-align: right; }
   }
 </style>

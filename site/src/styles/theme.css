@@ -38,3 +38,14 @@
   background-color: var(--sl-color-gray-5);
   color: var(--sl-color-white);
 }
+
+/* On a touch screen the button to copy is always there, so the code must not show through it. */
+@media (hover: none) {
+  .expressive-code .copy button {
+    background-color: var(--ec-frm-edBg, var(--sl-color-gray-6));
+    opacity: 1;
+  }
+  .expressive-code pre > code {
+    padding-inline-end: 3.5rem;
+  }
+}

@@ -34,7 +34,7 @@ const STYLE = `
 :root { color-scheme: light dark; --paper: light-dark(#fbfaf7, #0c0a09); --raised: light-dark(#f3f0eb, #1b1815); --line: light-dark(#d9d4cb, #37322d); --field: light-dark(#817a71, #817a71); --ink: light-dark(#0c0a09, #f4efe7); --soft: light-dark(#5d5750, #b0a99f); --wrong: light-dark(#b04508, #ff9354); --gutter: clamp(1rem, 4vw, 3rem); --mono: 'Overpass Mono', ui-monospace, Menlo, Consolas, monospace; }
 * { box-sizing: border-box; }
 html { scroll-padding-top: 1.5rem; -webkit-text-size-adjust: 100%; }
-body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--paper); color: var(--ink); font: 16px/1.5 Overpass, 'Helvetica Neue', Arial, sans-serif; }
+body { margin: 0; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; background: var(--paper); color: var(--ink); font: 16px/1.5 Overpass, 'Helvetica Neue', Arial, sans-serif; }
 a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 1px; }
 a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
@@ -88,7 +88,7 @@ th, td { padding: .6rem 1.25rem .6rem 0; border-bottom: 1px solid var(--line); v
 th:last-child, td:last-child { padding-right: 0; }
 td form { margin: 0; }
 td.act { text-align: right; white-space: nowrap; }
-td.act > button + button { margin-left: 1rem; }
+td.act > button ~ button { margin-left: 1rem; }
 .any { overflow-wrap: anywhere; min-width: 9rem; }
 .scroll { overflow-x: auto; }
 .nowrap { white-space: nowrap; }
@@ -98,7 +98,8 @@ form.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem;
 label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; font-weight: 600; max-width: 100%; }
 input, select { font: inherit; font-weight: 400; color: inherit; background: var(--paper); border: 1px solid var(--field); border-radius: 4px; padding: .5rem .7rem; width: 20rem; max-width: 100%; }
 ::placeholder { color: var(--soft); opacity: 1; }
-select { width: auto; min-height: 2.625rem; }
+/* Drawn by us, because Safari ignores the height of its own. */
+select { appearance: none; width: auto; padding-right: 2.2rem; background: var(--paper) url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 16" fill="none" stroke="#817a71" stroke-width="1.6"><path d="M2.5 6L6 2.5 9.5 6M2.5 10L6 13.5 9.5 10"/></svg>')}") no-repeat right .75rem center / .75rem 1rem; }
 button, a.button { font: inherit; display: inline-block; color: var(--paper); background: var(--ink); border: 1px solid var(--ink); border-radius: 4px; padding: .5rem 1rem; cursor: pointer; text-decoration: none; }
 button:hover, a.button:hover { opacity: .85; }
 button:disabled { opacity: .5; cursor: default; }
@@ -128,7 +129,17 @@ details > div { padding: 1rem 0 0; }
 .beside > svg { justify-self: end; width: 100%; max-width: 30rem; height: 26rem; }
 footer { padding: 1.25rem var(--gutter); border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; color: var(--soft); font-size: .875rem; }
 
-@media (max-width: 56rem) { .beside { grid-template-columns: minmax(0, 1fr); } .beside > svg { display: none; } }
+.narrow { display: none; }
+@media (max-width: 56rem) {
+  .beside { grid-template-columns: minmax(0, 1fr); } .beside > svg { display: none; }
+  /* A table with something to press becomes a list: what it is on the left, the buttons on the right. */
+  .cards thead { display: none; } .cards, .cards tbody { display: block; }
+  .cards tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 1rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
+  .cards tr:first-child { border-top: 1px solid var(--line); }
+  .cards td { grid-column: 1; border: 0; padding: 0; min-width: 0; } .cards td:not(:first-child) { color: var(--soft); font-size: .875rem; }
+  .cards td.act { grid-area: 1 / 2 / span 9; align-self: center; display: grid; justify-items: end; gap: .25rem; color: inherit; font-size: 1rem; } .cards td.act > button ~ button { margin: 0; }
+  .cards .narrow { display: inline; }
+}
 @media (max-width: 44rem) {
   header.top { flex-wrap: wrap; }
   .crumbs:not(:empty) { order: 1; flex-basis: 100%; }
@@ -136,11 +147,30 @@ footer { padding: 1.25rem var(--gutter); border-top: 1px solid var(--line); disp
   .set { grid-template-columns: minmax(0, 1fr); padding: 1.5rem 0; }
   th, td { padding-right: .8rem; }
   .wide { display: none; }
+  .narrow { display: inline; }
+  /* The text gets the whole width, and the button is under the thumb. */
+  .copy { flex-direction: column; } .copy button { align-self: stretch; width: auto; min-height: 2.75rem; border-top: 1px solid var(--line); border-radius: 0; }
   form:not(.row) > label, form.row > label:has(input) { width: 100%; }
   input { width: 100%; }
 }
+/* So that the logo and the links stay on one line. */
+@media (max-width: 26rem) { header.top .home svg { height: 2.2rem; width: 6.42rem; } }
+@media (max-width: 21.5rem) { header.top .home svg { height: 1.95rem; width: 5.69rem; } .end { gap: .6rem; } }
+/* Large enough for a finger. What is between the lines is made larger without moving them. */
+@media (max-width: 44rem), (pointer: coarse) {
+  header.top .end > a, .crumb > a { padding: .65rem 0; } .crumb > a { min-width: 1.5rem; }
+  button.chevron { min-width: 2.75rem; min-height: 2.75rem; display: inline-flex; align-items: center; justify-content: center; }
+  button.me { width: 2.75rem; height: 2.75rem; }
+  .menu a, .menu button { padding-block: .65rem; }
+  button, a.button, input, select { min-height: 2.75rem; }
+  td.act button.link { padding: .5rem 0; }
+  footer { row-gap: 0; } footer a { padding: .7rem 0; }
+  summary { padding: .6rem 0; margin: -.6rem 0; }
+}
 /* Next to the button that opened it, where the browser can do that. */
-@supports (position-area: bottom) { .menu { inset: auto; margin: .35rem 0; position-area: bottom span-right; position-try-fallbacks: flip-inline; } .menu.right { inset: auto; position-area: bottom span-left; } .menu.sure { inset: auto; margin: .35rem 0; } }
+@supports (position-area: bottom) { .menu { inset: auto; margin: .35rem 0; position-area: bottom span-right; position-try-fallbacks: flip-inline; } .menu.right { inset: auto; position-area: bottom span-left; } .menu.sure { inset: auto; margin: .35rem 0; }
+  /* The name before the button can be long, and then neither side has the room. */
+  @media (max-width: 44rem) { #projects { position-area: bottom span-all; justify-self: start; margin-inline: var(--gutter); } } }
 `;
 
 export const road = raw('<svg viewBox="0 0 480 416" fill="none" stroke-width="7" aria-hidden="true" preserveAspectRatio="xMaxYMin meet"><path stroke="currentColor" d="M150 416V0"/><path stroke="var(--wrong)" d="M150 262L262 118H480"/><g fill="var(--paper)" stroke-width="5"><g stroke="currentColor"><circle cx="150" cy="358" r="10"/><circle cx="150" cy="284" r="10"/><circle cx="150" cy="112" r="10"/><circle cx="150" cy="38" r="10"/></g><g stroke="var(--wrong)"><circle cx="318" cy="118" r="10"/><circle cx="420" cy="118" r="10"/></g></g></svg>');
@@ -181,6 +211,8 @@ export function page(name: PageName, title: string, place: Place, body: Html): s
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c0a09" media="(prefers-color-scheme: dark)">
 <title>${title} · wrongturn</title>
 ${raw(ICON)}
 <style>${raw(STYLE + (place.style ?? ''))}</style>
