@@ -1,0 +1,40 @@
+# Holds what the example agents did yesterday against examples/wrongturn.yaml, with the action as it is on main.
+# The logs and the issue are public, so they link to a conversation and do not quote it.
+name: Nightly
+
+on:
+  schedule:
+    # They run at 20:00 UTC, and the day is over at midnight.
+    - cron: '30 3 * * *'
+  workflow_dispatch:
+    inputs:
+      day:
+        description: A day such as 2026-12-29, or today
+        default: yesterday
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm pack --out "$RUNNER_TEMP/wrongturn.tgz"
+      - uses: ./
+        env:
+          # What is on main, and not what is on npm.
+          WRONGTURN_PACKAGE: ${{ runner.temp }}/wrongturn.tgz
+        with:
+          api-key: ${{ secrets.WRONGTURN_API_KEY }}
+          day: ${{ inputs.day || 'yesterday' }}
+          working-directory: examples

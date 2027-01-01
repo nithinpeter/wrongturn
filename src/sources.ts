@@ -1,5 +1,5 @@
 /** Where the conversations of a day come from. */
-import { getJson } from './http.js';
+import { askCloud } from './cloud.js';
 import { langfuseFrom, langfuseSpans } from './langfuse.js';
 import { type AgentSpan, conversationOf, resultsOf } from './spans.js';
 import type { EvalResult } from './types.js';
@@ -53,20 +53,10 @@ async function fromLangfuse(day: string, environment: string | undefined): Promi
   return { results: resultsOf(begunBetween(spans, from, from + DAY_MS)), linkOf };
 }
 
-/** Our server keeps each day as a run, with the conversations put together already. */
 async function fromWrongturn(day: string): Promise<Found> {
-  const { WRONGTURN_URL: url, WRONGTURN_API_KEY: key } = process.env;
-  if (!url || !key) throw new UsageError('wrongturn needs WRONGTURN_URL and WRONGTURN_API_KEY, from the settings of your project there');
-  if (!/^https?:\/\//.test(url)) throw new UsageError(`WRONGTURN_URL needs https:// or http://, got "${url}"`);
-  const base = url.replace(/\/+$/, '');
-  const id = `traces-${day}`;
-  const { status, body, said, headers } = await getJson(`${base}/api/baseline?run=${id}`, { authorization: `Bearer ${key}` });
-  if (status === 404) return { results: [], linkOf: () => undefined };
-  if (status !== 200) throw new UsageError(`${base} answered ${status}. ${body?.error ?? said}`);
-  if (!Array.isArray(body?.results)) throw new UsageError(`${base} did not send conversations. Is WRONGTURN_URL right?`);
-  const path = headers.get('content-location');
-  const page = path?.endsWith(`/run/${id}`) ? `${base}${path.slice(0, -`run/${id}`.length)}#/case/${id}/` : undefined;
-  return { results: body.results, linkOf: (traceId) => (page === undefined ? undefined : page + encodeURIComponent(traceId)) };
+  const { results, project } = await askCloud(`/api/days/${day}`);
+  if (!Array.isArray(results)) throw new UsageError('The cloud did not send conversations. Is WRONGTURN_URL right?');
+  return { results, linkOf: (traceId) => `${project}/c/${encodeURIComponent(traceId)}` };
 }
 
 export const readDay = ({ from, environment }: TracesFrom, day: string): Promise<Found> => (from === 'langfuse' ? fromLangfuse(day, environment) : fromWrongturn(day));

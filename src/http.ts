@@ -15,13 +15,19 @@ export interface Answer {
   headers: Headers;
 }
 
-export async function getJson(url: string, headers: Record<string, string>): Promise<Answer> {
+/** With `send`, it posts that. */
+export async function getJson(url: string, headers: Record<string, string>, send?: unknown): Promise<Answer> {
   for (let tried = 1; ; tried++) {
     let response: Response;
     let text: string;
     try {
       // A redirect could take the key to another host.
-      response = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
+      response = await fetch(url, {
+        ...(send === undefined ? {} : { method: 'POST', body: JSON.stringify(send) }),
+        headers: { ...headers, ...(send === undefined ? {} : { 'content-type': 'application/json' }) },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
       text = await response.text();
     } catch (error) {
       // `fetch failed` alone says nothing. The cause does: ECONNREFUSED, a certificate, a name.

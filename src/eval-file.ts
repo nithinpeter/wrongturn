@@ -106,6 +106,7 @@ export function evalIn(file: string, shown: string, receiver: Receiver, specs: r
     const unknown = Object.keys(row).find((key) => !CASE_FIELDS.includes(key));
     // In a file of data there can be other columns.
     if (unknown !== undefined && typeof listed !== 'string') throw refuse(`has ${CASE_FIELDS.map((key) => `\`${key}\``).join(', ')}, and not "${unknown}"`);
+    if (typeof row.expected === 'string' && row.expected.trim() === '') throw refuse('fill in `expected`: what should your agent have answered? Or take it out, when the rules say enough');
     const line = titleOf(row).replace(/\s+/g, ' ').trim();
     const title = line.length > TITLE_LENGTH ? `${line.slice(0, TITLE_LENGTH - 1)}…` : line || `case ${index + 1}`;
     let id = title;
@@ -150,7 +151,7 @@ export function evalIn(file: string, shown: string, receiver: Receiver, specs: r
       }
       const why = failed ?? run?.error;
       if (why !== undefined) throw run ? withTrace(new Error(why), conversationFor(run)) : new Error(why);
-      if (!run) throw new Error('No conversation was seen. In Python, import tracing.py where your agent starts: https://wrongturn.westringia.com/quickstart/');
+      if (!run) throw new Error('No conversation was seen. In Python, import tracing.py where your agent starts: https://wrongturn.westringia.com/send/');
       return conversationFor(run);
     },
   });

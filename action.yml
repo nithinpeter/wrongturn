@@ -1,0 +1,82 @@
+# uses: nithinpeter/wrongturn@v0
+# See https://wrongturn.westringia.com/quickstart/
+name: wrongturn check
+description: Hold what your AI agent did in production against the rules in wrongturn.yaml. For agents in any language.
+author: Nithin Peter
+branding:
+  icon: corner-up-right
+  color: orange
+
+inputs:
+  api-key:
+    description: A key to run checks, from the settings of your project. Not needed when your traces are in Langfuse.
+  day:
+    description: yesterday, today or a date such as 2026-03-20, in UTC.
+    default: yesterday
+  working-directory:
+    description: Where wrongturn.yaml is.
+    default: .
+  allow-empty:
+    description: Whether a day without a conversation is fine.
+    default: 'false'
+  report:
+    description: Whether to put the result on your dashboard. Turn it off where the rules are not final, such as in a pull request.
+    default: 'true'
+  issue:
+    description: Whether to open an issue when a rule broke, or add to the one that is open. The job needs permission to write issues.
+    default: 'true'
+  token:
+    description: What opens the issue.
+    default: ${{ github.token }}
+
+outputs:
+  report:
+    description: The file with the report, in Markdown. It links to conversations and does not quote them.
+    value: ${{ steps.check.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+        package-manager-cache: false
+    - id: check
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        API_KEY: ${{ inputs.api-key }}
+        DAY: ${{ inputs.day }}
+        ALLOW_EMPTY: ${{ inputs.allow-empty }}
+        REPORT: ${{ inputs.report }}
+      run: |
+        version=$(node -p 'require(process.env.GITHUB_ACTION_PATH + "/package.json").version')
+        report="$RUNNER_TEMP/wrongturn-$GITHUB_ACTION.md"
+        rm -f "$report"
+        echo "report=$report" >> "$GITHUB_OUTPUT"
+        args=(check --day "$DAY" --markdown "$report")
+        if [ -n "$API_KEY" ]; then
+          export WRONGTURN_API_KEY="$API_KEY"
+          if [ "$REPORT" = true ]; then args+=(--report); fi
+        fi
+        if [ "$ALLOW_EMPTY" = true ]; then args+=(--allow-empty); fi
+        status=0
+        npx --yes --package="${WRONGTURN_PACKAGE:-wrongturn@$version}" wrongturn "${args[@]}" || status=$?
+        if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+        exit "$status"
+    - if: failure() && steps.check.outcome == 'failure' && inputs.issue == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GH_REPO: ${{ github.repository }}
+        REPORT: ${{ steps.check.outputs.report }}
+      run: |
+        # Without a report, the check itself could not run.
+        [ -f "$REPORT" ] || exit 0
+        gh label create wrongturn --force --description 'A rule broke in production'
+        open=$(gh issue list --label wrongturn --limit 1 --json number --jq '.[].number')
+        if [ -n "$open" ]; then
+          gh issue comment "$open" --body-file "$REPORT"
+        else
+          gh issue create --title 'A rule broke in production' --label wrongturn --body-file "$REPORT"
+        fi

@@ -193,23 +193,6 @@ it('checks a day, page by page, with links, and with conversations over midnight
 it('says what is missing', async () => {
   const none = { LANGFUSE_PUBLIC_KEY: '', LANGFUSE_SECRET_KEY: '' };
   expect((await check('traces: langfuse\nrules: [finished]', none)).output).toContain('Langfuse needs LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY');
-  expect((await check('rules: [finished]', none)).output).toContain('Where are your traces?');
+  expect((await check('rules: [finished]', none)).output).toContain('WRONGTURN_API_KEY is not set');
   expect((await check('agent: x\ntraces: datadog\nrules: [finished]', none)).output).toContain('wrongturn.yaml, line 2: `traces` says where your traces are: langfuse or wrongturn');
-});
-
-it('reads a day from our own server, when nothing else is said', async () => {
-  const [result] = resultsOf([spanOf(observation('TOOL', '10:00:00', { name: 'refund', ...io({}, 'ok') }))!]);
-  const server = createServer((request, response) => {
-    const isKnown = request.url === '/api/baseline?run=traces-2026-03-20' && request.headers.authorization === 'Bearer k';
-    response.writeHead(isKnown ? 200 : 404, { 'content-location': '/acme/shop/run/traces-2026-03-20' }).end(JSON.stringify(isKnown ? { results: [result] } : {}));
-  });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const env = { WRONGTURN_URL: url, WRONGTURN_API_KEY: 'k' };
-  const { status, output } = await check('rules: [{ never_calls: refund }]', env, '--day', '2026-03-20');
-  expect(output).toContain('✗ never calls refund: broken in 1 of 1');
-  expect(output).toContain(`${url}/acme/shop/#/case/traces-2026-03-20/t1`);
-  expect(status).toBe(1);
-  expect((await check('rules: [finished]', env, '--day', '2026-03-21', '--allow-empty')).status).toBe(0);
-  server.close();
 });

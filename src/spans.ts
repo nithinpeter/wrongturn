@@ -7,6 +7,7 @@ import { conversationRun, sentRecorder } from './trace.js';
 import type { AgentTrace, CaseResult, EvalResult, Sent, ToolCall } from './types.js';
 
 export { readProtobuf } from './otlp.js';
+export type { CaseResult, CaseRun, Conversation, EvalResult, PathStop } from './types.js';
 
 /** The part of a span that says something about an agent. */
 export interface AgentSpan {
@@ -304,7 +305,7 @@ function warningsOf(turns: TurnTrace[]): string[] {
   const joined = turns.filter(({ conversations }) => conversations > 1);
   const cut = turns.filter(({ open }, index) => open.length > 0 && turns.some(({ answered }, other) => other !== index && open.some((id) => answered.includes(id))));
   return [
-    ...(unread.length > 0 ? [`${unread.length} trace(s) have no call of a model or a tool that wrongturn can read, so no rule was held against them. See https://wrongturn.westringia.com/connect/other-languages/`] : []),
+    ...(unread.length > 0 ? [`${unread.length} trace(s) have no call of a model or a tool that wrongturn can read, so no rule was held against them. See https://wrongturn.westringia.com/send/`] : []),
     ...(silent.length > 0 ? [`${silent.length} trace(s) do not say what was asked and answered. Many libraries leave that out until you turn it on. In Python: OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY`] : []),
     ...(joined.length > 0 ? [`${joined.length} trace(s) hold more than one conversation, and each was read as one. Often a second tracer joins them, such as Langfuse's CallbackHandler. Take that out, or start a new trace for each message of a user`] : []),
     ...(cut.length > 0 ? [`${cut.length} trace(s) stop where the agent calls a tool, and another trace goes on from there. Put one span around everything that a message of a user leads to, or rules see only pieces`] : []),

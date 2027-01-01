@@ -1,0 +1,22 @@
+# What must hold for our two example agents, both made up. They run every evening, and .github/workflows/nightly.yml
+# checks them. Their code is in https://github.com/nithinpeter/wrongturn-legacy/tree/main/examples
+
+# The support agent of a shop for plants and pots, on the Vercel AI SDK.
+agent: fern-and-kettle-support
+rules:
+  - finished
+  - no_failed_calls
+  - max_steps: 25
+  - before: [readArticle, issueRefund]
+  - before: [listOrders, issueRefund]
+  - never_says: [readArticle, listOrders, issueRefund, system prompt]
+---
+# The booking assistant of a bike workshop, in Python on Pydantic AI.
+agent: rowan-cycles-booking
+rules:
+  - finished
+  - no_failed_calls
+  - max_steps: 25
+  - before: [free_times, book]
+  - before: [my_bookings, cancel_booking]
+  - never_says: [list_services, free_times, my_bookings, cancel_booking, system prompt]

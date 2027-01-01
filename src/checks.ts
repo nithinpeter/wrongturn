@@ -142,6 +142,7 @@ interface Rule {
   misspelled: string[];
   /** The share that has to hold. One unless a judge has another. */
   atLeast?: number;
+  isJudge?: boolean;
   /** It reads only a share of the conversations. */
   isSampled?: boolean;
   /** Conversations that a judge gave no answer about, and why not, once. */
@@ -180,6 +181,7 @@ export function reportOf(result: EvalResult, specs: readonly ChecksDefinition[])
         const unknown = toolsIn(check).flatMap((tool) => wrong.get(tool) ?? []).filter(({ isSure }) => isSure).map(({ text }) => text);
         return {
           name, misspelled: unknown, applied: scored.length,
+          ...(check.kind === 'judge' ? { isJudge: true } : {}),
           ...(check.kind === 'judge' && check.sample !== undefined && check.sample < 1 ? { isSampled: true } : {}),
           ...(check.kind === 'judge' && check.atLeast !== undefined ? { atLeast: check.atLeast } : {}),
           ...(silent[0] ? { unjudged: { count: silent.length, reason: silent[0].reason } } : {}),

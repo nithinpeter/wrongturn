@@ -1,9 +1,11 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { addCase, caseFrom, datasetFile } from './add-case.js';
 import { runCaught } from './catch.js';
 import { checkLines, checkMarkdown, checkResults, isBroken, isFor, judgesIn, reportOf, type Shown, spansInFile } from './checks.js';
+import { CLOUD, conversationAt, sendReports } from './cloud.js';
 import { runLines, summaryLines } from './console.js';
 import { type ChecksDefinition, repeatedRule } from './define.js';
 import { EVAL_FILE, evalIn } from './eval-file.js';
@@ -29,6 +31,7 @@ const USAGE = `wrongturn holds what your agent did against the rules in ${RULES_
     --from <file>                     OpenTelemetry traces as JSON, in place of a day
     --details                         also in CI: show what was said, and why a rule broke
     --markdown <file>                 write a report for an issue
+    --report                          put the result on your dashboard, in place of what is there for the day
     --allow-empty                     exit 0 when there was no conversation
   wrongturn catch -- <command>        what your agent does while a command runs, such as: -- pytest
   wrongturn run [name]                the golden dataset, in ${EVALS}/**/*.eval.yaml. Starts your agent for each case
@@ -37,18 +40,21 @@ const USAGE = `wrongturn holds what your agent did against the rules in ${RULES_
     --model <id>                      given to your agent as WRONGTURN_MODEL
     --at-least <share>                the share in which each exact rule has to hold, such as 90%. Default 100%
 
+  wrongturn add-case <link>           make a case of a conversation on your dashboard. You fill in the right answer
+    --turn <n>                        which message of the user, when there were several
+    --to <file>                       a .jsonl file. Default: the one your eval reads, or evals/golden.jsonl
+
   --no-judge                          with any of them: leave out the rules that ask a judge
 
 Each exits 1 when a rule broke, and 2 when something is written wrong.
 
 Keys are in the environment, or in .env:
+  wrongturn   WRONGTURN_API_KEY, from the settings of your project on ${CLOUD}
   Langfuse    LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL
-  wrongturn   WRONGTURN_URL, WRONGTURN_API_KEY
   a judge     WRONGTURN_JUDGE_MODEL, WRONGTURN_JUDGE_API_KEY, WRONGTURN_JUDGE_URL: any model behind the chat API of OpenAI`;
 
 const EXAMPLE = `Make one, such as:
 
-traces: langfuse
 rules:
   - finished
   - before: [read_policy, issue_refund]
@@ -87,15 +93,12 @@ function dayNamed(name: string): string {
 const missingIn = (specs: ChecksDefinition[], results: EvalResult[]) => [...new Set(specs.map(({ agent }) => agent))].filter((agent) => !results.some((result) => isFor(agent, result)));
 const noneOf = (agent: string | undefined, results: EvalResult[], when = '') => `No conversation of ${agent ?? 'any agent'}${when}${results.length > 0 ? `. There are some of ${results.map(({ name }) => name).join(', ')}` : ''}`;
 
+const CLOUD_TRACES: TracesFrom = { from: 'wrongturn' };
+
 /** The rules that read the same place, so that it is read once. */
 function bySource(specs: ChecksDefinition[]): { traces: TracesFrom; specs: ChecksDefinition[] }[] {
-  const groups = Map.groupBy(specs, ({ traces }) => {
-    // Whoever has the address of a server set means that one.
-    const from = traces ?? (process.env.WRONGTURN_URL ? { from: 'wrongturn' as const } : undefined);
-    if (!from) throw new UsageError(`Where are your traces? Say it in ${RULES_FILE}, such as \`traces: langfuse\`, or give a file: --from traces.jsonl`);
-    return JSON.stringify([from.from, from.environment]);
-  });
-  return [...groups.values()].map((group) => ({ traces: group[0]!.traces ?? { from: 'wrongturn' }, specs: group }));
+  const groups = Map.groupBy(specs, ({ traces = CLOUD_TRACES }) => JSON.stringify([traces.from, traces.environment]));
+  return [...groups.values()].map((group) => ({ traces: group[0]!.traces ?? CLOUD_TRACES, specs: group }));
 }
 
 async function check(args: string[]): Promise<number> {
@@ -106,27 +109,31 @@ async function check(args: string[]): Promise<number> {
       from: { type: 'string' },
       details: { type: 'boolean' },
       markdown: { type: 'string' },
+      report: { type: 'boolean' },
       'allow-empty': { type: 'boolean' },
       'no-judge': { type: 'boolean' },
     },
   });
   if (flags.day !== undefined && flags.from !== undefined) throw new UsageError('--day and --from are two ways to say which conversations. Use one of them');
+  if (flags.report && flags.from !== undefined) throw new UsageError('--report is for a day on your dashboard, and not for a file');
   const day = dayNamed(flags.day ?? 'yesterday');
   const all = rules();
   const judge = judgeFor(judgesIn(all), flags['no-judge']);
   const when = flags.from === undefined ? day : basename(flags.from);
 
-  const read: { specs: ChecksDefinition[]; found: Found }[] = [];
+  const read: { specs: ChecksDefinition[]; found: Found; isCloud?: boolean }[] = [];
   if (flags.from !== undefined) read.push({ specs: all, found: { results: resultsOf(spansInFile(flags.from)), linkOf: () => undefined } });
-  else for (const { traces, specs } of bySource(all)) read.push({ specs, found: await readDay(traces, day) });
+  else for (const { traces, specs } of bySource(all)) read.push({ specs, found: await readDay(traces, day), isCloud: traces.from === 'wrongturn' });
+  if (flags.report && !read.some(({ isCloud }) => isCloud)) throw new UsageError('--report is for traces that are on our cloud');
 
   let isGood = true;
   let markdown = '';
-  for (const { specs, found: { results, linkOf } } of read) {
+  for (const { specs, found: { results, linkOf }, isCloud } of read) {
     // Everyone who can see a public repository can read its logs and issues.
     const shown: Shown = { details: flags.details ?? !process.env.CI, linkOf };
     const reports = (await checkResults(results, specs, judge)).map((result) => reportOf(result, specs));
     for (const report of reports) print(`${checkLines(report, shown).join('\n')}\n`);
+    if (flags.report && isCloud && reports.length > 0) print(`On your dashboard: ${await sendReports(day, reports)}\n`);
     const missing = missingIn(specs, results);
     for (const agent of missing) printError(`${noneOf(agent, results, ` in ${when}`)}. If that is fine, use --allow-empty`);
     if (reports.some(isBroken) || (missing.length > 0 && !flags['allow-empty'])) isGood = false;
@@ -151,7 +158,7 @@ async function catchRuns(args: string[], shell: NodeJS.ProcessEnv): Promise<numb
     for (const { warnings } of results) for (const warning of warnings) printError(warning);
     printError(
       '\nNo agent was seen. It sees version 7 of the Vercel AI SDK in Node, and every agent that sends OpenTelemetry traces over HTTP to where OTEL_EXPORTER_OTLP_ENDPOINT says. ' +
-        'For Python there is a tracing.py: https://wrongturn.westringia.com/quickstart/#python'
+        'For Python there is a tracing.py: https://wrongturn.westringia.com/send/'
     );
     // Rules that saw nothing hold nothing.
     return status || 1;
@@ -234,7 +241,30 @@ async function run(args: string[]): Promise<number> {
   }
 }
 
-const COMMANDS = ['check', 'catch', 'run'];
+async function add(args: string[]): Promise<number> {
+  const { values: flags, positionals } = parseArgs({ args, allowPositionals: true, options: { turn: { type: 'string' }, to: { type: 'string' } } });
+  const [link] = positionals;
+  if (link === undefined || positionals.length > 1) throw new UsageError('add-case needs the link to one conversation: wrongturn add-case https://…');
+  const file = flags.to ?? datasetFile();
+  const turn = wholeNumber('--turn', flags.turn);
+  const { one, page } = await conversationAt(link);
+  addCase(file, caseFrom(one, page, turn));
+  print(`Added to ${file}. Two things to do there, in the last line:
+  1. Write what your agent should have answered in "expected".
+  2. These are a customer's own words. Take out names and numbers before you commit them.`);
+  if (globSync(`${EVALS}/**/*.eval.{yaml,yml}`).length === 0) {
+    print(`
+Nothing reads it yet. Make ${EVALS}/golden.eval.yaml, with the command that starts your agent:
+
+command: python ask.py     # gets the message on its standard input
+cases: ${relative(EVALS, file)}
+rules:
+  - judge: The reply says the same as the expected answer.`);
+  }
+  return 0;
+}
+
+const COMMANDS = ['check', 'catch', 'run', 'add-case'];
 
 async function main(): Promise<number> {
   const [command, ...args] = process.argv.slice(2);
@@ -253,6 +283,7 @@ async function main(): Promise<number> {
   if (command === 'check') return check(args);
   if (command === 'catch') return catchRuns(args, shell);
   if (command === 'run') return run(args);
+  if (command === 'add-case') return add(args);
   const meant = nearest(command, COMMANDS);
   throw new UsageError(`There is no command "${command}". ${meant ? `Did you mean ${meant}?` : `There are: ${COMMANDS.join(', ')}`}`);
 }
