@@ -1,6 +1,9 @@
 ---
 title: Quickstart
 description: From nothing to a check every night, in about ten minutes.
+next:
+  link: /golden-dataset/
+  label: A golden dataset
 ---
 
 You need an agent that runs, and a repository on GitHub. Your agent can be in any language.

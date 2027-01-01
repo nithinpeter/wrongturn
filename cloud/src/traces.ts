@@ -92,6 +92,8 @@ export interface Day {
   day: string;
   /** Undefined while it waits to be put together. */
   lines?: Line[];
+  /** How many of each agent are not in `lines`, because there were too many. */
+  left?: Record<string, number>;
   warnings: string[];
   reports: (AgentReport & { checkedAt: Date })[];
 }
@@ -194,8 +196,23 @@ export class Traces {
     return all.find(({ one }) => one.traceId === traceId) ?? all[0];
   }
 
-  /** The days that have something, the newest first. */
-  async days(from: string, to: string): Promise<Day[]> {
+  /** The days with conversations just before and just after one. */
+  async near(day: string): Promise<{ before?: string; after?: string }> {
+    const [found] = await rows<{ before: string | null; after: string | null }>(
+      this.#db,
+      `SELECT (SELECT max(day) FROM days WHERE project_id = $1 AND day < $2::date)::text AS before,
+              (SELECT min(day) FROM days WHERE project_id = $1 AND day > $2::date)::text AS after`,
+      [this.#project, day]
+    );
+    return { ...(found?.before && { before: found.before }), ...(found?.after && { after: found.after }) };
+  }
+
+  async isChecked(): Promise<boolean> {
+    return (await rows(this.#db, 'SELECT 1 FROM reports WHERE project_id = $1 LIMIT 1', [this.#project])).length > 0;
+  }
+
+  /** The days that have something, the newest first. With `asIs`, those that wait to be put together keep waiting. */
+  async days(from: string, to: string, asIs = false): Promise<Day[]> {
     const found = await rows<{ day: string; version: number; isFresh: boolean; summary: string | null }>(
       this.#db,
       `SELECT day::text, version, summary, summary_version IS NOT DISTINCT FROM version AS "isFresh" FROM days
@@ -210,18 +227,20 @@ export class Traces {
       ),
       ({ day }) => day
     );
-    const until = Date.now() + REMAKE_MS;
+    const until = asIs ? 0 : Date.now() + REMAKE_MS;
     const days: Day[] = [];
     for (const { day, version, isFresh, summary } of found) {
       let made = summary;
       if (!isFresh && Date.now() < until) {
         const results = await this.results(day);
-        made = JSON.stringify({ lines: linesOf(results).slice(-MAX_LINES), warnings: [...new Set(results.flatMap(({ warnings }) => warnings))] });
+        const lines = linesOf(results);
+        const left = Map.groupBy(lines.slice(0, -MAX_LINES), ({ agent }) => agent);
+        made = JSON.stringify({ lines: lines.slice(-MAX_LINES), ...(left.size > 0 && { left: Object.fromEntries([...left].map(([agent, some]) => [agent, some.length])) }), warnings: [...new Set(results.flatMap(({ warnings }) => warnings))] });
         await this.#db.query('UPDATE days SET summary = $3, summary_version = $4 WHERE project_id = $1 AND day = $2::date', [this.#project, day, made.replaceAll('\u0000', ''), version]);
       }
       days.push({
         day,
-        ...(made === null ? { warnings: [] } : (JSON.parse(made) as Pick<Day, 'lines' | 'warnings'>)),
+        ...(made === null ? { warnings: [] } : (JSON.parse(made) as Pick<Day, 'lines' | 'left' | 'warnings'>)),
         reports: (reports.get(day) ?? []).map(({ data, checkedAt }) => ({ ...(JSON.parse(data) as AgentReport), checkedAt })),
       });
     }

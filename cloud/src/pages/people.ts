@@ -4,12 +4,12 @@ import type { Key, KeyKind, Member, Person, Project, Role } from '../store.js';
 import type { NewKeys } from './connect.js';
 import { ago, beside, copyable, home, html, type Html, main, page, type Place, set, sure } from './html.js';
 
-export const messagePage = (title: string, text: string): string =>
-  page('plain', title, {}, main(html`<h1>${title}</h1><p>${text}</p><p><a href="/">Go to your projects</a></p>`));
+export const messagePage = (place: Place, title: string, text: string, back?: string): string =>
+  page('plain', title, place, main(html`<h1>${title}</h1><p style="margin-top:.6rem">${text}</p><p>${back ? html`<a href="${back}">Back to settings</a>` : html`<a href="/">Go to your projects</a>`}</p>`));
 
 export const newProjectPage = (place: Place): string =>
   page('plain', 'New project', place, main(html`<h1>New project</h1>
-<p>Everyone in a project can read all its conversations.</p>
+<p class="soft" style="margin-top:.5rem">Everyone in a project can read all its conversations.</p>
 <form class="stack" method="post" action="/new">
 <label>Name <input name="name" maxlength="60" placeholder="Support" required autofocus autocomplete="off"></label>
 <button>Create project</button>
@@ -20,11 +20,13 @@ export const accountPage = (place: Place): string =>
 ${set('who', 'You', undefined, html`<p>${place.person!.name}<br><span class="soft">${place.person!.email}</span></p>
 <p class="soft small">From your Google or GitHub account.</p>`)}
 ${set('sessions', 'Sessions', undefined, html`<form method="post" action="/account/sign-out"><button class="outline">Sign out everywhere</button></form>`)}
-${set('delete', 'Delete account', html`<p>Also deletes the keys you created, and projects nobody else is in.</p>`, sure({ id: 'sure-delete', name: 'Delete account', kind: 'danger', text: 'This cannot be undone.', action: '/account/delete', does: 'Delete for good' }))}`));
+${set('delete', 'Delete account', html`<p>Also deletes the keys you created, and projects nobody else is in.</p>`, sure({ id: 'sure-delete', name: 'Delete account', kind: 'danger', side: 'left', text: 'This cannot be undone.', action: '/account/delete', does: 'Delete for good' }))}`));
 
-export const invitePage = (project: Project, token: string, person: Person | undefined): string => {
+export const invitePage = (place: Place, project: Project, token: string, isMember: boolean): string => {
+  const { person } = place;
   const path = `/invite/${token}`;
-  return page('plain', `Join ${project.name}`, {}, beside(html`<h1>Join ${project.name}</h1>
+  return page('plain', `Join ${project.name}`, place, beside(isMember ? html`<h1>You are in ${project.name}</h1>
+<p>This invite is for someone else, and still works. Send them the address of this page.</p><p style="margin-top:1.5rem"><a class="button" href="${home(project)}">Open ${project.name}</a></p>` : html`<h1>Join ${project.name}</h1>
 <p>You can read every conversation in it. The others see your name and email address.</p>
 ${person
     ? html`<form class="stack" method="post" action="${path}"><button>Join as ${person.email || person.name}</button></form>`
@@ -52,7 +54,7 @@ export function settingsPage(place: Place, project: Project, { person, role, lim
   const isOwner = role === 'owner';
   const fresh = (Object.entries(newKeys) as [KeyKind, string][]).map(([kind, key]) => html`<p>New key to ${KIND_NAMES[kind].toLowerCase()}. Copy it now, as it is not shown again.</p>${copyable(key, 'key')}`);
 
-  const keyList = html`${fresh}<div class="scroll"><table class="cards"><thead><tr><th>Key</th><th>For</th><th>Created by</th><th>Last used</th><th></th></tr></thead><tbody>
+  const keyList = html`${fresh}<div class="scroll"><table class="cards"><thead><tr><th>Key</th><th>For</th><th>Created by</th><th>Last used</th><th><span class="sr">Actions</span></th></tr></thead><tbody>
 ${keys.map(({ id, kind, prefix, by, lastUsedAt }) => html`<tr><td class="nowrap"><code>${prefix}…</code></td><td>${KIND_NAMES[kind]}</td><td><span class="narrow">Created by </span>${by}</td><td><span class="narrow">Last used: </span>${lastUsedAt ? ago(lastUsedAt) : html`<span class="soft">never</span>`}</td>
 <td class="act">${sure({ id: `revoke-${id}`, name: 'Revoke', text: kind === 'send' ? 'Agents that use this key can no longer send traces.' : 'Checks that use this key stop working.', action: `${at}/keys/${id}/revoke`, does: 'Revoke key' })}</td></tr>`)}
 </tbody></table></div>
@@ -67,7 +69,7 @@ ${keys.map(({ id, kind, prefix, by, lastUsedAt }) => html`<tr><td class="nowrap"
     return html`${isOwner && !isMe && member.role === 'member' && sure({ id: `owner-${member.id}`, name: 'Make owner', text: `${member.name} will be able to remove people and delete the project.`, action: `${path}/owner`, does: 'Make owner' })}
 ${sure({ id: `remove-${member.id}`, name: isMe ? 'Leave' : 'Remove', text: `${isMe ? 'You lose' : `${member.name} loses`} access, and the keys ${isMe ? 'you' : 'they'} created stop working.`, action: `${path}/remove`, does: isMe ? 'Leave project' : 'Remove' })}`;
   };
-  const memberList = html`<div class="scroll"><table class="cards"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th></th></tr></thead><tbody>
+  const memberList = html`<div class="scroll"><table class="cards"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th><span class="sr">Actions</span></th></tr></thead><tbody>
 ${members.map((member) => html`<tr><td>${member.name}</td><td class="any">${member.email || html`<span class="soft">private</span>`}${!member.emailVerified && member.email && html` <span class="wrong small nowrap">not verified</span>`}</td><td>${member.role}</td><td class="act">${actions(member)}</td></tr>`)}
 </tbody></table></div>
 ${invite ? html`<p style="margin-top:1rem">Send this to one person. It works once, for ${limits.inviteDays} days.</p>${copyable(invite, 'invite')}` : isOwner && html`<form class="row" method="post" action="${at}/invites"><button class="outline">Invite someone</button></form>`}`;

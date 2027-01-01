@@ -271,9 +271,12 @@ function paintSign(c: CanvasRenderingContext2D, x: number, y: number, w: number,
   c.fillStyle = sign.ink;
   c.textAlign = 'left';
   c.font = `650 17px 'Overpass Mono Variable', ui-monospace, Menlo, monospace`;
+  // Or two letters become one, and the name of a tool is not that.
+  c.letterSpacing = '0.2px';
   c.fillText(sign.call, x + 20, y + 35);
-  c.font = `800 37px ${sans}`;
-  c.fillText(sign.name, x + 19, y + 76);
+  c.letterSpacing = '0px';
+  c.font = `800 32px ${sans}`;
+  c.fillText(sign.name, x + 19, y + 75);
   c.font = `600 18px ${sans}`;
   c.fillText(sign.then, x + 20, y + 108);
 
@@ -318,10 +321,10 @@ function paintGantry(c: CanvasRenderingContext2D, view: View): void {
   }
   c.stroke();
   paintSign(c, -246, -226, 252, 128, {
-    board: ['#0f7550', '#0a5539'], ink: '#fffaf2', call: 'findFlights', name: 'Friday', then: 'keeps your seat', turn: 0,
+    board: ['#0f7550', '#0a5539'], ink: '#fffaf2', call: 'findFlights', name: 'Look first', then: 'you keep your seat', turn: 0,
   });
   paintSign(c, 26, -226, 270, 128, {
-    tab: 'Exit 1', board: ['#ff9147', '#ee6b1f'], ink: '#0c0a09', call: 'cancelFlight', name: 'Tuesday', then: 'then Friday is full', turn: Math.PI / 4,
+    tab: 'Exit 1', board: ['#ff9147', '#ee6b1f'], ink: '#0c0a09', call: 'cancelFlight', name: 'Cancel first', then: 'you have no flight', turn: Math.PI / 4,
   });
   c.restore();
 }
@@ -449,7 +452,7 @@ export async function nightRoad(scene: HTMLElement): Promise<void> {
   };
 
   // The signs are set in the page's own typeface.
-  await Promise.allSettled(["800 37px 'Overpass Variable'", "650 17px 'Overpass Mono Variable'"].map((font) => document.fonts.load(font)));
+  await Promise.allSettled(["800 32px 'Overpass Variable'", "650 17px 'Overpass Mono Variable'"].map((font) => document.fonts.load(font)));
   paint();
   scene.dataset.ready = '';
   let last = scene.clientWidth;

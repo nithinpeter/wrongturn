@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import { FIREBASE_FILES, type PageName, SCRIPTS } from './scripts.js';
+import { STYLE } from './files.js';
+import { FIREBASE_FILES, MORPH, NEXT, type PageName, SCRIPTS } from './scripts.js';
 
 const hashOf = (script: string) => `'sha256-${createHash('sha256').update(script).digest('base64')}'`;
+
+const STYLE_HASH = hashOf(STYLE);
 
 /** What signing in talks to: Firebase's files, the frame on its own domain that hears from the popup, and its two services. */
 function firebaseSources(authDomain: string | undefined) {
@@ -19,13 +22,16 @@ function firebaseSources(authDomain: string | undefined) {
 export function headersFor(page: PageName, authDomain?: string): Record<string, string> {
   const signIn = page === 'signIn';
   const firebase = signIn ? firebaseSources(authDomain) : { script: [], connect: [], frame: [] };
-  const scripts = [...SCRIPTS[page].map(({ text }) => hashOf(text)), ...firebase.script];
+  const scripts = [hashOf(MORPH), ...SCRIPTS[page].map(({ text }) => hashOf(text)), ...(page === 'talk' ? [hashOf(NEXT)] : []), ...firebase.script];
   const policy = [
     "default-src 'none'",
     scripts.length > 0 && `script-src ${scripts.join(' ')}`,
-    signIn && `connect-src 'self' ${firebase.connect.join(' ')}`,
+    (signIn || page === 'connect') && `connect-src ${["'self'", ...firebase.connect].join(' ')}`,
     firebase.frame.length > 0 && `frame-src ${firebase.frame.join(' ')}`,
-    "style-src 'unsafe-inline'",
+    `style-src ${STYLE_HASH}`,
+    // The heights of the bars.
+    "style-src-attr 'unsafe-inline'",
+    "font-src 'self'",
     'img-src data:',
     "base-uri 'none'",
     "form-action 'self'",
