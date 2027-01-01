@@ -77,6 +77,8 @@ jobs:
 
 It checks yesterday, and opens an issue when a rule broke. [More about it](/every-night/).
 
+To try it on the day you set it up, add `day: today` under `api-key`. There was nothing yesterday, and a day without a conversation fails.
+
 ## Next
 
 When a conversation went wrong, [make it a golden case](/golden-dataset/), so that it cannot go wrong the same way again without you seeing it.
