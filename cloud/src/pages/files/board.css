@@ -1,0 +1,47 @@
+/* A month of a project: the bars of its days, and a road for each rule, all over the same days. The website shows one too. */
+.board { position: relative; }
+.line { display: grid; grid-template-columns: minmax(11rem, 16rem) minmax(0, 1fr) 10.5rem 5.5rem; column-gap: 1.5rem; align-items: center; position: relative; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.line .name { font-weight: 600; overflow-wrap: anywhere; padding: .6rem 0; }
+.line .name [title] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.line .name a { text-decoration: none; }
+.line small { white-space: nowrap; font-size: .8125rem; font-weight: 500; color: var(--soft); }
+.line .now { padding-block: .5rem; font-size: .875rem; color: var(--soft); }
+.line .now.wrong { color: var(--wrong); font-weight: 600; }
+.line .sum { font-size: .875rem; text-align: right; white-space: nowrap; }
+.days { position: relative; min-width: 0; }
+.road { display: block; width: 100%; height: 2.5rem; overflow: visible; fill: none; }
+.road path { vector-effect: non-scaling-stroke; stroke: var(--road); stroke-width: 2px; }
+.road .quiet { stroke-dasharray: 2 5; }
+.road .turn { stroke: var(--mark); stroke-width: 2.5px; stroke-linejoin: round; }
+.road .dots { stroke: var(--mark); stroke-width: 9px; stroke-linecap: round; }
+.road .ring { stroke: var(--mark); stroke-width: 9px; stroke-linecap: round; }
+.road .unsure { stroke: var(--soft); }
+.road .hole { stroke: var(--paper); stroke-width: 5px; stroke-linecap: round; }
+.line.top { border: 0; align-items: end; }
+.line.top .name { padding: 0 0 .35rem; }
+.bars { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); height: 5.5rem; border-bottom: 1px solid var(--road); }
+/* What broke is a part of its bar, and keeps its share when the bar is small. */
+.bars a { display: flex; justify-content: center; align-items: end; min-width: 0; height: 100%; }
+.bars i { display: flex; align-items: end; width: min(1rem, 72%); min-height: 6px; background: var(--bar); border-radius: 2px 2px 0 0; overflow: hidden; }
+.bars .x { width: 100%; min-height: max(1px, min(3px, 15%)); background: var(--mark); border-radius: 0; box-shadow: 0 -1px var(--paper); }
+.line.axis { color: var(--soft); font-size: .8125rem; font-weight: 500; }
+.axis .days { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); height: 1.65rem; align-items: center; font-size: .75rem; font-weight: 400; }
+.axis .days span { width: 0; justify-self: center; display: flex; justify-content: center; white-space: nowrap; }
+.axis .days span:last-child { width: auto; justify-self: end; }
+.line.agent { padding-top: 1.1rem; }
+.line.agent .name { color: var(--soft); font-size: .8125rem; }
+.key { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin: 1.6rem 0 0; max-width: none; color: var(--soft); font-size: .8125rem; }
+.key span { display: inline-flex; gap: .45rem; align-items: center; }
+.key .road { width: 1.5rem; flex: none; height: 2.5rem; margin-top: -1.4rem; }
+.key .steps .road { width: 3rem; }
+.key .gap { width: 1.5rem; height: 2px; background: linear-gradient(90deg, var(--road) 25%, transparent 25% 75%, var(--road) 75%); }
+@media (max-width: 62rem) { .line { grid-template-columns: minmax(8rem, 11rem) minmax(0, 1fr) 7.5rem 4.75rem; column-gap: 1rem; } }
+@media (max-width: 44rem) {
+  .line { grid-template-columns: minmax(0, 1fr) auto; column-gap: .75rem; padding: .7rem 0 .45rem; }
+  .line .now { padding: 0; } .line .name { padding: 0; grid-column: 1 / -1; } .line .days { grid-column: 1 / -1; grid-row: 3; } .line .now, .line .sum { grid-row: 2; }
+  /* Nothing leaves this road, so nothing needs the room above it. */
+  .line.calm .days { margin-top: -1.35rem; }
+  .key { row-gap: .75rem; }
+  .line.top, .line.axis { padding: 0; } .axis > :not(.days) { display: none; }
+  .bars { height: 5rem; } .bars i { width: 78%; }
+}

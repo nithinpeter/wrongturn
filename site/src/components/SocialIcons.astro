@@ -1,0 +1,13 @@
+---
+import SocialIcons from '@astrojs/starlight/components/SocialIcons.astro';
+---
+
+<a class="to-app" href="https://app.wrongturn.westringia.com">Sign in</a>
+<SocialIcons><slot /></SocialIcons>
+
+<style>
+  .to-app { color: var(--sl-color-gray-2); font-weight: 500; text-decoration: none; white-space: nowrap; }
+  /* Large enough for a finger. */
+  @media (pointer: coarse), (max-width: 50rem) { .to-app { display: inline-flex; align-items: center; min-height: 2.75rem; } }
+  .to-app:hover { color: var(--sl-color-white); text-decoration: underline; text-underline-offset: 0.2em; }
+</style>

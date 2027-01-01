@@ -106,7 +106,7 @@ rules:
     at_least: 95%
 ```
 
-| | |
+| Setting | What it means |
 |---|---|
 | `judge` | What has to be true. Say it as you would to a new colleague |
 | `sample` | How many conversations of `wrongturn check` it reads, always the same ones for the same day. Default all. Tests and evals do not sample. The output says "judged 3 of 10" |

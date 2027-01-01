@@ -1,0 +1,12 @@
+---
+import Search from '@astrojs/starlight/components/Search.astro';
+---
+
+<Search><slot /></Search>
+<script>
+  // The button is named "Search", and its keys are in `aria-keyshortcuts`. As text, they would be a second name.
+  for (const key of document.querySelectorAll<HTMLElement>('site-search kbd kbd')) {
+    key.dataset.key = key.textContent ?? '';
+    key.textContent = '';
+  }
+</script>

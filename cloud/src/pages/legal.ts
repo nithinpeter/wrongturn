@@ -20,10 +20,8 @@ export const LOG_RETENTION = '30';
 export const BACKUP_RETENTION = '7';
 export const LAST_CHANGED = '1 January 2027';
 
-const STYLE = `main { max-width: 50rem; } main h2 { margin: 2.25rem 0 .5rem; } main li { margin-bottom: .4rem; max-width: 60ch; } main ul { padding-left: 1.2rem; }`;
-
 export function termsPage(): string {
-  return page('plain', 'Terms', { style: STYLE }, main(html`<h1>Terms</h1>
+  return page('plain', 'Terms', {}, main(html`<h1>Terms</h1>
 <p class="soft">Last changed ${LAST_CHANGED}</p>
 <p>These are the terms for wrongturn cloud, the hosted service. ${OPERATOR}, a company in New South Wales, Australia, runs it. By using it you agree to them. If you use it for a company, you agree for the company and confirm that you may.</p>
 <p>The wrongturn library is open source and has its own MIT license. These terms do not change that.</p>
@@ -51,11 +49,11 @@ export function termsPage(): string {
 <p>We can change these terms. We change the date at the top, and announce changes that matter on this site before they apply. If you do not agree, stop using the service and delete your account.</p>
 <p>The law of ${GOVERNING_LAW} applies. If you are a consumer, you keep the protection of the law where you live.</p>
 <h2>Contact</h2>
-<p>${OPERATOR}, ${CONTACT}</p>`));
+<p>${OPERATOR}, ${CONTACT}</p>`, 'text'));
 }
 
 export function privacyPage(): string {
-  return page('plain', 'Privacy', { style: STYLE }, main(html`<h1>Privacy</h1>
+  return page('plain', 'Privacy', {}, main(html`<h1>Privacy</h1>
 <p class="soft">Last changed ${LAST_CHANGED}</p>
 <p>What wrongturn cloud stores, why, where, and how to get rid of it. ${OPERATOR}, a company in New South Wales, Australia, is responsible for it.</p>
 <h2>What is stored</h2>
@@ -91,5 +89,5 @@ export function privacyPage(): string {
 <h2>Your rights</h2>
 <p>You can delete days, projects and your account yourself. For a copy of your data, a correction, or an objection, write to ${CONTACT}. Depending on where you live, you can also complain to your data protection authority.</p>
 <h2>Changes</h2>
-<p>We change the date at the top, and announce changes that matter on this site before they apply.</p>`));
+<p>We change the date at the top, and announce changes that matter on this site before they apply.</p>`, 'text'));
 }

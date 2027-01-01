@@ -1,5 +1,6 @@
 /** The server: which address does what, and who may. Every route says who when it is listed, so none can forget to ask. */
 import { randomBytes } from 'node:crypto';
+import { brotliCompress, constants, gzip } from 'node:zlib';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 import { devProfile, type Profile, type Verify } from './auth.js';
@@ -9,7 +10,8 @@ import type { Database } from './migrate.js';
 import { oneLine, safeNext } from './names.js';
 import { conversationPage } from './pages/conversation.js';
 import { connectPage, type NewKeys } from './pages/connect.js';
-import { dashboardPage, dayPage } from './pages/dashboard.js';
+import { brokenOf, dashboardPage, dayPage, type Filter, lateIn } from './pages/dashboard.js';
+import { FILES } from './pages/files.js';
 import type { Place } from './pages/html.js';
 import { privacyPage, termsPage } from './pages/legal.js';
 import { accountPage, invitePage, messagePage, newProjectPage, settingsPage } from './pages/people.js';
@@ -80,7 +82,7 @@ export interface Route {
   run: (call: Call) => Promise<void>;
 }
 
-const PARTS: Record<string, string> = { project: '[a-z0-9]{10}', day: '\\d{4}-\\d\\d-\\d\\d', id: '\\d{1,9}' };
+const PARTS: Record<string, string> = { project: '[a-z0-9]{10}', day: '\\d{4}-\\d\\d-\\d\\d', id: '\\d{1,9}', name: '[a-z0-9-]{1,40}\\.[a-z0-9]{1,5}' };
 const patternOf = (path: string) => new RegExp(`^${path.replace(/\{(\w+)\}/g, (_, name: string) => `(?<${name}>${PARTS[name] ?? '[\\w-]{1,100}'})`)}$`);
 
 /** The same for what is not there and for what is someone else's, so that nobody learns which projects there are. */
@@ -104,13 +106,27 @@ export async function createApp(options: AppOptions): Promise<Server & { routes:
   const cookieName = (name: 'session' | 'keys') => `${secure ? '__Host-' : ''}wrongturn_${name}`;
   const setCookie = (response: ServerResponse, name: 'session' | 'keys', value: string, seconds: number) =>
     void response.appendHeader('set-cookie', `${cookieName(name)}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${seconds}${secure ? '; Secure' : ''}`);
+  /** Also takes away pages that the browser kept or made ready, or Back would still show them. */
+  const signOut = (response: ServerResponse): void => {
+    setCookie(response, 'session', '', 0);
+    setCookie(response, 'keys', '', 0);
+    response.setHeader('clear-site-data', '"cache", "prefetchCache", "prerenderCache"');
+  };
   const note = ({ person, address }: Call, project: Project | null, what: string, who = person ? `person ${person.id}` : 'someone') =>
     audit({ who, project: project?.slug ?? null, what, address });
 
   function sendPage({ request, response }: Pick<Call, 'request' | 'response'>, body: string, kind: PageName = 'plain', status = 200): void {
     // What is left of a body that was refused is not read.
     if (!request.complete) response.setHeader('connection', 'close');
-    response.writeHead(status, headersFor(kind, signIn === 'any address' ? undefined : signIn.authDomain)).end(body);
+    const headers = headersFor(kind, signIn === 'any address' ? undefined : signIn.authDomain);
+    const accepts = String(request.headers['accept-encoding'] ?? '');
+    const how = /\bbr\b/.test(accepts) ? 'br' : /\bgzip\b/.test(accepts) ? 'gzip' : undefined;
+    // How small a page gets tells something about what is in it, so those with a new key or invite stay as they are.
+    const hasSecret = (kind === 'connect' || kind === 'copy') && (request.method === 'POST' || cookie(request, cookieName('keys')) !== undefined);
+    if (!how || hasSecret) return void response.writeHead(status, headers).end(body);
+    const done = (error: Error | null, small: Buffer) => void response.writeHead(status, { ...headers, vary: 'accept-encoding', ...(!error && { 'content-encoding': how }) }).end(error ? body : small);
+    if (how === 'br') brotliCompress(body, { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } }, done);
+    else gzip(body, done);
   }
   function sendJson(response: ServerResponse, body: unknown, status = 200): void {
     response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(JSON.stringify(body));
@@ -150,6 +166,13 @@ export async function createApp(options: AppOptions): Promise<Server & { routes:
   anyone('GET', '/health', async ({ response }) => {
     await store.clean().catch((error: unknown) => console.error('Could not delete what is old:', error instanceof Error ? error.message : error));
     sendJson(response, { ok: true });
+  });
+
+  // The name says what is in it, so nobody has to ask for it twice.
+  anyone('GET', '/files/{name}', async ({ params, response }) => {
+    const file = FILES.get(`/files/${params.name}`);
+    if (!file) throw notFound();
+    response.writeHead(200, { 'content-type': file.type, 'cache-control': 'public, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' }).end(file.body);
   });
 
   // ---- What agents and CI use
@@ -226,13 +249,14 @@ export async function createApp(options: AppOptions): Promise<Server & { routes:
   anyone('POST', '/logout', async (call) => {
     const token = cookie(call.request, cookieName('session'));
     if (token) await store.endSession(sha256(token));
-    setCookie(call.response, 'session', '', 0);
+    signOut(call.response);
     redirect(call.response, '/');
   });
 
   signedIn('GET', '/account', async (call) => sendPage(call, accountPage(await placeOf(call.person))));
   signedIn('POST', '/account/sign-out', async (call) => {
     await store.endSessions(call.person);
+    signOut(call.response);
     redirect(call.response, '/');
   });
   signedIn('POST', '/account/delete', async (call) => {
@@ -241,7 +265,7 @@ export async function createApp(options: AppOptions): Promise<Server & { routes:
     if (signIn !== 'any address' && signIn.forget) {
       for (const uid of call.person.firebaseUids) await signIn.forget(uid).catch((error: unknown) => console.error('Could not delete an account in Firebase:', error instanceof Error ? error.message : error));
     }
-    setCookie(call.response, 'session', '', 0);
+    signOut(call.response);
     redirect(call.response, '/');
   });
 
@@ -267,23 +291,24 @@ export async function createApp(options: AppOptions): Promise<Server & { routes:
     redirect(call.response, `/p/${slug}/connect`);
   });
 
+  const filterIn = (query: URLSearchParams): Filter => ({ agent: query.get('agent') ?? undefined, rule: query.get('rule') ?? undefined });
   inProject('member', 'GET', '', async (call) => {
     const { person, project, traces, response } = call;
     if (await traces.isEmpty()) return redirect(response, `/p/${project.slug}/connect`);
     const today = Date.now();
     const days = await inTurn(project.slug, response, () => traces.days(isoDay(today - (DAYS_SHOWN - 1) * DAY_MS), isoDay(today)));
     const all = Array.from({ length: DAYS_SHOWN }, (_, index) => isoDay(today - (DAYS_SHOWN - 1 - index) * DAY_MS));
-    sendPage(call, dashboardPage(await placeOf(person, project), project, all, days, call.query.get('broken') === 'all'));
+    sendPage(call, dashboardPage(await placeOf(person, project), project, all, days, { ...filterIn(call.query), show: call.query.get('show') ?? undefined }), 'board');
   });
   inProject('member', 'GET', '/connect', async (call) => {
     const { person, project, traces, request } = call;
-    sendPage(call, connectPage(await placeOf(person, project), project, { publicUrl, keys: newKeys(request, project.slug), isEmpty: await traces.isEmpty() }), 'copy');
+    sendPage(call, connectPage(await placeOf(person, project), project, { publicUrl, keys: newKeys(request, project.slug), isEmpty: await traces.isEmpty(), isChecked: await traces.isChecked() }), 'connect');
   });
   inProject('member', 'GET', '/day/{day}', async (call) => {
     const { person, project, role, traces, params, query, response } = call;
     const day = realDay(params.day!);
     const [found] = await inTurn(project.slug, response, () => traces.days(day, day));
-    sendPage(call, dayPage(await placeOf(person, project), project, found ?? { day, lines: [], warnings: [], reports: [] }, { agent: query.get('agent') ?? undefined, rule: query.get('rule') ?? undefined, all: query.get('all') ?? undefined }, role === 'owner'));
+    sendPage(call, dayPage(await placeOf(person, project), project, found ?? { day, lines: [], warnings: [], reports: [] }, await traces.near(day), { ...filterIn(query), show: query.get('show') ?? undefined }, role === 'owner'));
   });
   inProject('owner', 'POST', '/day/{day}/delete', async (call) => {
     await call.traces.deleteDay(realDay(call.params.day!));
@@ -291,11 +316,17 @@ export async function createApp(options: AppOptions): Promise<Server & { routes:
     redirect(call.response, `/p/${call.project.slug}`);
   });
   inProject('member', 'GET', '/c/{trace}', async (call) => {
-    const { person, project, traces, params, response } = call;
+    const { person, project, traces, params, query, response } = call;
     const found = await inTurn(project.slug, response, () => traces.conversation(params.trace!));
     if (!found) throw notFound();
     const [day] = await inTurn(project.slug, response, () => traces.days(found.day, found.day));
-    sendPage(call, conversationPage(await placeOf(person, project), project, { ...found, reports: day?.reports ?? [], link: `${publicUrl}/p/${project.slug}/c/${found.one.traceId}` }), 'copy');
+    // What the dashboard lists, in its order. A day that waits to be put together is not waited for.
+    const today = Date.now();
+    const filter = filterIn(query);
+    const broken = brokenOf(await traces.days(isoDay(today - (DAYS_SHOWN - 1) * DAY_MS), isoDay(today), true), filter);
+    const at = broken.findIndex(({ traceId }) => traceId === found.one.traceId);
+    const walk = at >= 0 ? { filter, at: at + 1, of: broken.length, before: broken[at - 1]?.traceId, after: broken[at + 1]?.traceId } : undefined;
+    sendPage(call, conversationPage(await placeOf(person, project), project, { ...found, reports: day?.reports ?? [], late: day ? lateIn(day, found.agent) : 0, link: `${publicUrl}/p/${project.slug}/c/${found.one.traceId}`, walk }), 'talk');
   });
 
   inProject('member', 'GET', '/settings', async (call) => sendPage(call, await settings(call), 'copy'));
@@ -343,7 +374,8 @@ export async function createApp(options: AppOptions): Promise<Server & { routes:
   anyone('GET', '/invite/{token}', async (call) => {
     const project = await store.invitedTo(call.params.token!);
     if (!project) throw new HttpError(404, 'This invite was used, or it is older than a week. Ask for another');
-    sendPage(call, invitePage(project, call.params.token!, call.person));
+    const isMember = call.person !== undefined && (await store.project(call.person, project.slug)) !== undefined;
+    sendPage(call, invitePage(call.person ? await placeOf(call.person) : {}, project, call.params.token!, isMember));
   });
   signedIn('POST', '/invite/{token}', async (call) => {
     const project = await store.acceptInvite(call.person, call.params.token!);
@@ -395,7 +427,11 @@ export async function createApp(options: AppOptions): Promise<Server & { routes:
         const next = route?.method === 'GET' ? safeNext(url.pathname + url.search) || safeNext(url.pathname) : '';
         return redirect(response, next ? `/login?next=${encodeURIComponent(next)}` : '/login');
       }
-      sendPage({ request, response }, messagePage(status === 404 ? 'Not found' : 'That did not work', sentence(message)), 'plain', status);
+      // Who is signed in keeps their header. When the database is what failed, nobody is.
+      const token = status < 500 ? cookie(request, cookieName('session')) : undefined;
+      const person = token ? await store.person(sha256(token)).catch(() => undefined) : undefined;
+      const place = person ? await placeOf(person).catch(() => ({})) : {};
+      sendPage({ request, response }, messagePage(place, status === 404 ? 'Not found' : 'That did not work', sentence(message), person && method === 'POST' ? /^\/p\/[\w-]+\/settings(?=\/)/.exec(url.pathname)?.[0] : undefined), 'plain', status);
     }
   });
   return Object.assign(server, { routes: routes as readonly Route[] });

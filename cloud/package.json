@@ -10,9 +10,9 @@
     "dist"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && cp src/pages/logo.svg dist/pages/",
+    "build": "tsc -p tsconfig.build.json && cp -R src/pages/logo.svg src/pages/files dist/pages/",
     "start": "node dist/main.js",
-    "demo": "tsc -p tsconfig.demo.json && cp src/pages/logo.svg .demo/src/pages/ && node .demo/scripts/demo.js",
+    "demo": "tsc -p tsconfig.demo.json && cp -R src/pages/logo.svg src/pages/files .demo/src/pages/ && node .demo/scripts/demo.js",
     "check": "tsc -p tsconfig.json && vitest run"
   },
   "dependencies": {

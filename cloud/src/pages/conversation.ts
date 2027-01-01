@@ -1,87 +1,101 @@
-/** One conversation, as it went: what was asked, what the agent did, what it answered. */
+/** One conversation as a road: what was asked, what the agent did, what it answered, and where it took the wrong turn. */
 import type { CaseResult, Conversation, PathStop } from 'wrongturn/spans';
 
 import type { Project } from '../store.js';
 import { type Day, titleOf } from '../traces.js';
-import { duration, shortDay } from './dashboard.js';
-import { copyable, home, html, type Html, main, page, type Place, plural } from './html.js';
+import { type Broke, duration, type Filter, linkToBroken, linkToTalk, shortDay } from './dashboard.js';
+import { copyable, home, html, type Html, main, page, type Place, plural, raw } from './html.js';
+import { type Turn, turnIn } from './turn.js';
 
 /** Of one input or answer of a tool. */
 const MOST_TEXT = 50_000;
-
-const STYLE = `
-.facts { color: var(--soft); display: flex; flex-wrap: wrap; gap: .2rem 1.5rem; max-width: none; margin: 0 0 1.25rem; }
-.broke { margin: 0 0 1.75rem; }
-.broke p { margin: 0 0 .6rem; max-width: 75ch; overflow-wrap: anywhere; }
-.talk { display: grid; grid-template-columns: minmax(0, 1fr) 24rem; gap: 2rem 4rem; align-items: start; border-top: 1px solid var(--line); padding-top: 1.5rem; }
-.turn + .turn { border-top: 1px solid var(--line); padding-top: 1.5rem; }
-.said { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 70ch; margin: 0 0 1.25rem; }
-.who { color: var(--soft); font-size: .875rem; margin: 0 0 .15rem; }
-.asked { background: var(--raised); border-radius: 4px; padding: .7rem 1rem; width: fit-content; max-width: 70ch; }
-/* The path: a line with a stop for each call, and in it the step that the rules speak of. */
-.path { list-style: none; margin: 0 0 1.25rem; padding: 0; }
-.path li { position: relative; padding: 0 0 .6rem 2.25rem; }
-.path li::before { content: ''; position: absolute; left: calc(.75rem - 1px); top: 1.5rem; bottom: 0; border-left: 2px solid var(--line); }
-.path li:last-child::before { display: none; }
-.path .step { position: absolute; left: 0; top: 0; min-width: 1.5rem; height: 1.5rem; padding: 0 .25rem; border: 1px solid var(--field); border-radius: .75rem; font-size: .8125rem; line-height: 1.4rem; text-align: center; font-variant-numeric: tabular-nums; }
-.path .failed .step { border-color: var(--wrong); color: var(--wrong); }
-.path summary { font-weight: 400; overflow-wrap: anywhere; }
-.path summary code { font-weight: 600; }
-.path details > div { padding: .5rem 0 .75rem; }
-.path pre { background: var(--raised); border-radius: 4px; padding: .7rem .9rem; margin: .2rem 0 .8rem; max-height: 24rem; overflow: auto; }
-@media (max-width: 70rem) { .talk { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 44rem), (pointer: coarse) { .path li { padding-bottom: 1.1rem; } .path summary { position: relative; margin: 0; padding: 0; } .path summary::after { content: ''; position: absolute; inset: -.55rem 0; } }
-@media (max-width: 44rem) { .path pre { white-space: pre-wrap; overflow-wrap: anywhere; } }
-`;
+/** Of them on one line. */
+const MOST_SHORT = 160;
 
 const textOf = (value: unknown) => {
   const text = typeof value === 'string' ? value : (JSON.stringify(value, null, 2) ?? '');
   return text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}\n… and ${(text.length - MOST_TEXT).toLocaleString('en')} characters more` : text;
 };
-const inShort = (value: unknown) => {
-  const text = value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value);
-  return text.length > 90 ? `${text.slice(0, 89)}…` : text;
-};
+const cut = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1)}…` : text);
+/** `order: A-1182, amount: 64`, which more people can read than JSON. */
+function inShort(value: unknown): string {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'object') return cut(String(value).replace(/\s+/g, ' '), MOST_SHORT);
+  const one = (inner: unknown) => (typeof inner === 'string' ? cut(inner.replace(/\s+/g, ' '), 60) : cut(JSON.stringify(inner) ?? '', 60));
+  return cut(Array.isArray(value) ? value.slice(0, 20).map(one).join(', ') : Object.entries(value).slice(0, 20).map(([key, inner]) => `${key}: ${one(inner)}`).join(', '), MOST_SHORT);
+}
 
-const stop = ({ name, step, input, output, error, durationMs }: PathStop): Html => html`<li${error !== undefined && html` class="failed"`}><span class="step" title="Step ${step}">${step}</span><details><summary><code>${name}</code> <span class="soft">${inShort(input)}</span>${error !== undefined && html` <span class="wrong">failed</span>`}</summary><div>
-<p class="who">Sent</p><pre tabindex="0">${textOf(input ?? 'nothing')}</pre>
-${error !== undefined ? html`<p class="who">Error</p><pre tabindex="0">${textOf(error)}</pre>` : html`<p class="who">Returned</p><pre tabindex="0">${output === undefined ? 'The trace does not say.' : textOf(output)}</pre>`}
-${durationMs !== undefined && html`<p class="who">${duration(durationMs)}</p>`}</div></details></li>`;
+/** From the straight road to the wrong one. */
+const LEAVES = raw('<svg viewBox="0 0 36 44" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0L36 34V44"/></svg>');
+
+interface Found extends Broke {
+  turn?: Turn;
+}
+const plate = ({ rule, reason, kind }: Broke) => html`<p class="plate"><b>${rule}${kind === 'judge' && html` <span class="soft small">judge</span>`}</b>${reason}</p>`;
+
+function callOf({ name, input, output, error, durationMs }: PathStop): Html {
+  const gave = error !== undefined ? `failed: ${inShort(error)}` : inShort(output);
+  return html`<details class="call"><summary><span class="does"><code>${name}</code><span>${inShort(input)}</span></span><span class="ms">${durationMs !== undefined && duration(durationMs)}</span>${gave && html`<span class="gave${error !== undefined && ' wrong'}">${gave}</span>`}</summary><div class="full">
+<p>Sent</p><pre tabindex="0">${textOf(input ?? 'nothing')}</pre>
+${error !== undefined ? html`<p>Error</p><pre tabindex="0">${textOf(error)}</pre>` : html`<p>Returned</p><pre tabindex="0">${output === undefined ? 'The trace does not say.' : textOf(output)}</pre>`}</div></details>`;
+}
 
 export interface Shown {
   agent: string;
   day: string;
   one: CaseResult;
   reports: Day['reports'];
+  /** How many of this agent came after the check of that day. */
+  late: number;
   link: string;
+  /** Its place among those that broke the same rule, or any. */
+  walk?: { filter: Filter; at: number; of: number; before?: string; after?: string };
 }
 
-export function conversationPage(place: Place, project: Project, { agent, day, one, reports, link }: Shown): string {
+export function conversationPage(place: Place, project: Project, { agent, day, one, reports, late, link, walk }: Shown): string {
   const [run] = one.runs;
   const turns = ((run?.output ?? {}) as Partial<Conversation>).turns ?? [];
   const calls = run?.trace?.calls ?? [];
   const usage = run?.trace?.usage;
   const report = reports.find((found) => found.agent === agent);
-  const broke = (report?.rules ?? []).flatMap(({ name, broken }) => broken.filter(({ traceId }) => traceId === one.traceId).map(({ reason }) => ({ name, reason })));
-  if (run?.error !== undefined && broke.length === 0) broke.push({ name: 'Ran without an error', reason: run.error });
+  const unsure = report?.rules.filter(({ held, broke }) => !held && broke === 0).length ?? 0;
+  const broke: Found[] = (report?.rules ?? []).flatMap(({ name, kind, broken }) => broken.filter(({ traceId }) => traceId === one.traceId).map(({ reason }) => ({ rule: name, kind, reason, turn: kind === 'check' ? turnIn(reason, calls) : undefined })));
+  if (run?.error !== undefined && broke.length === 0) broke.push({ rule: 'Ran without an error', kind: 'check', reason: run.error });
   const several = turns.filter(({ asked }) => asked).length > 1;
 
+  // The first wrong call is where the road turns. What comes later is on the wrong road, and may break more.
+  const first = calls.find((call) => broke.some(({ turn }) => turn?.call === call));
+  const idOf = (call: PathStop) => `call-${calls.indexOf(call) + 1}`;
+  let isOff = false;
+  const stops: Html[] = [];
+  const stop = (body: Html, { dot, id, kind = '' }: { dot?: number; id?: string; kind?: string } = {}) =>
+    stops.push(html`<li class="${[kind, isOff && 'off'].filter(Boolean).join(' ')}"${id && html` id="${id}"`}><span class="stop"${dot === undefined ? html` aria-hidden="true"` : html` title="Step ${dot}"`}>${dot}</span>${body}</li>`);
+
   let before = 0;
-  const shown = turns.map(({ asked, step, text }, index) => {
+  turns.forEach(({ asked, step, text }, index) => {
+    if (asked) stop(html`<h2 class="who">User</h2><div class="said">${asked}</div>`);
     // Calls after the last answer belong to the last message too.
-    const mine = calls.filter((call) => call.step > before && (call.step <= step || index === turns.length - 1));
+    for (const call of calls.filter((one) => one.step > before && (one.step <= step || index === turns.length - 1))) {
+      const here = broke.filter(({ turn }) => turn?.call === call);
+      if (call === first) {
+        const missed = here.find(({ turn }) => turn?.missed)?.turn?.missed;
+        if (missed) stop(html`<p><code>${missed.what}</code><span class="small">${missed.note}</span></p>`, { kind: 'missed' });
+        isOff = true;
+      }
+      stop(html`${call === first && LEAVES}${callOf(call)}${here.map(plate)}`, { dot: call.step, id: idOf(call), kind: call === first ? 'turn' : '' });
+    }
     before = step;
-    return html`<section class="turn">
-${asked && html`<p class="who">User</p><div class="said asked">${asked}</div>`}
-${mine.length > 0 && html`<ol class="path" aria-label="What it did">${mine.map(stop)}</ol>`}
-<p class="who">${agent}</p><div class="said">${text || html`<span class="soft">No reply.</span>`}</div></section>`;
+    stop(html`<h2 class="who">${agent}</h2><div class="said">${text || html`<span class="soft">No reply.</span>`}</div>`);
   });
 
-  return page('copy', titleOf(one), { ...place, day: { name: shortDay(day), link: `${home(project)}/day/${day}` }, style: STYLE }, main(html`<h1>${titleOf(one)}</h1>
-<p class="facts"><span>${agent}</span><span>${plural(calls.length, 'tool call')}</span><span>${duration(run?.durationMs ?? 0)}</span>${run?.trace?.modelId && html`<span>${run.trace.modelId}</span>`}${usage && usage.inputTokens + usage.outputTokens > 0 && html`<span>${(usage.inputTokens + usage.outputTokens).toLocaleString('en')} tokens</span>`}</p>
-${broke.length > 0 ? html`<div class="broke">${broke.map(({ name, reason }) => html`<p><b class="wrong">✗ ${name}</b><br>${reason}</p>`)}</div>` : html`<p class="soft">${report ? '✓ It broke no rule.' : 'Not checked yet.'}</p>`}
-<div class="talk"><div>${shown}</div>
-<section><h2>Add it to your golden dataset</h2><p>Run this in your repository, then write what the answer should have been.</p>
+  const go = (to: string | undefined, name: string, rel: string, key: string) => (to
+    ? html`<a class="button outline" rel="${rel}" href="${linkToTalk(project, to, walk!.filter)}">${name}<kbd class="sr">, or the ${key} arrow key</kbd></a>`
+    : html`<button class="outline" disabled>${name}</button>`);
+  return page('talk', titleOf(one), place, main(html`<div class="head"><h1>${titleOf(one)}</h1>${walk && html`<nav class="pager" aria-label="What broke"><a class="count" href="${linkToBroken(project, walk.filter)}">${walk.at} of ${walk.of.toLocaleString('en')}<span class="wide"> broken</span><span class="sr">, back to the list</span></a>${go(walk.before, 'Previous', 'prev', 'left')}${go(walk.after, 'Next', 'next', 'right')}</nav>`}</div>
+<p class="facts-line"><a href="${home(project)}/day/${day}">${shortDay(day)}</a><span>${agent}</span><span>${plural(calls.length, 'tool call')}</span><span>${duration(run?.durationMs ?? 0)}</span>${run?.trace?.modelId && html`<span>${run.trace.modelId}</span>`}${usage && usage.inputTokens + usage.outputTokens > 0 && html`<span>${(usage.inputTokens + usage.outputTokens).toLocaleString('en')} tokens</span>`}${walk?.filter.rule && html`<span>Only ${walk.filter.rule}. <a href="${linkToTalk(project, one.traceId!)}">Show every rule</a></span>`}</p>
+${broke.length > 0 ? html`<ul class="verdict" aria-label="What broke">${broke.map((found) => (found.turn ? html`<li><a href="#${idOf(found.turn.call)}"><b>${found.rule}</b><span>at step ${found.turn.call.step}</span></a></li>` : html`<li>${plate(found)}</li>`))}</ul>` : html`<p class="facts-line">${!report ? 'Not checked yet.' : report.rules.some(({ broke, broken }) => broke > broken.length) ? 'It is not among those that the check listed. A check lists the first 500 of each rule.' : `${late > 0 ? `Not listed as broken. ${plural(late, 'conversation')} of this day came after the check.` : 'No rule was found broken.'}${unsure > 0 ? ` ${plural(unsure, 'rule')} could not be checked that day.` : ''}`}</p>`}
+<div class="with-aside"><ol class="trip">${stops}</ol>
+<aside aria-labelledby="golden"><h2 id="golden">Add it to your golden dataset</h2><p>Run this in your repository, then write what the answer should have been.</p>
 ${copyable(`npx wrongturn add-case ${link}${several ? ' --turn 1' : ''}`, 'command')}
-${several && html`<p class="soft small"><code>--turn</code> says which message to add.</p>`}</section></div>`));
+${several && html`<p><code>--turn</code> says which message to add.</p>`}</aside></div>`));
 }

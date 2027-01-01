@@ -28,24 +28,93 @@
   --sl-color-gray-7: #f3f0eb;
   --sl-color-black: #fbfaf7;
 }
+/* One sheet of paper, without bands. */
+:root, :root[data-theme='light'] { --sl-color-bg-nav: var(--sl-color-black); --sl-color-bg-sidebar: var(--sl-color-black); }
+:root { --sl-color-hairline-shade: var(--sl-color-gray-5); --sl-color-hairline: var(--sl-color-gray-5); }
+:root[data-theme='light'] { --sl-color-hairline-shade: var(--sl-color-gray-6); --sl-color-hairline: var(--sl-color-gray-6); }
 .site-title img {
   height: 2.6rem;
 }
 
-/* The page you are on is marked, and not louder than the page itself. */
-.sidebar-content a[aria-current='page'],
-.sidebar-content a[aria-current='page']:is(:hover, :focus) {
-  background-color: var(--sl-color-gray-5);
-  color: var(--sl-color-white);
+code, pre { font-variant-ligatures: none; }
+
+/* Orange is only ever the wrong turn. Links and icons are ink. */
+.sl-markdown-content a:not(:where(.not-content *)) { color: var(--sl-color-white); text-underline-offset: .2em; text-decoration-thickness: 1px; }
+.sl-markdown-content a:hover { text-decoration-thickness: 2px; }
+.mobile-preferences { align-items: center; border-top-color: var(--sl-color-hairline); }
+.mobile-preferences .social-icons { padding-block: 0; }
+.social-icons a, .social-icons a:hover { color: var(--sl-color-gray-2); }
+.social-icons a:hover { color: var(--sl-color-white); }
+
+/* Set as on the home page, and smaller, because this is for reading. */
+:root { --sl-text-h1: 2.5rem; --sl-text-h2: 1.625rem; --sl-text-h3: 1.25rem; --sl-content-width: 46rem; }
+.content-panel h1, .sl-markdown-content :is(h1, h2, h3) { font-weight: 800; letter-spacing: -.025em; line-height: 1.15; text-wrap: balance; }
+.sl-markdown-content :is(p, li, td) { text-wrap: pretty; }
+.sl-markdown-content h2:not(:first-child) { margin-top: 2.75rem; }
+/* The full width is for code and tables. */
+.sl-markdown-content > :is(p, ul, ol) { max-width: 42rem; }
+.content-panel + .content-panel { border-top: 0; padding-top: 0; }
+
+/* The pages are stops on one road, and you are at the one that is filled. */
+.sidebar-content .top-level { --stop: .8125rem; }
+.sidebar-content .top-level > li { position: relative; margin: 0; }
+.sidebar-content .top-level > li::before { content: ''; position: absolute; left: .34rem; width: 3px; top: 0; bottom: 0; background: var(--sl-color-gray-5); }
+.sidebar-content .top-level > li:first-child::before { top: 50%; }
+.sidebar-content .top-level > li:last-child::before { bottom: 50%; }
+.sidebar-content .top-level > li > a { position: relative; padding: .5rem .5rem .4rem 2rem; font-size: 1rem; font-weight: 500; color: var(--sl-color-gray-2); background: none; }
+.sidebar-content .top-level > li > a::before { content: ''; position: absolute; left: 0; top: 50%; width: var(--stop); height: var(--stop); margin-top: calc(var(--stop) / -2); border: 3px solid var(--sl-color-gray-4); border-radius: 50%; background: var(--sl-color-bg-sidebar, var(--sl-color-black)); }
+.sidebar-content .top-level > li > a:hover { color: var(--sl-color-white); }
+.sidebar-content .top-level > li > a:hover::before { border-color: var(--sl-color-white); }
+.sidebar-content .top-level > li > a[aria-current='page'],
+.sidebar-content .top-level > li > a[aria-current='page']:is(:hover, :focus) { background: none; color: var(--sl-color-white); font-weight: 750; }
+.sidebar-content .top-level > li > a[aria-current='page']::before { background: var(--sl-color-white); border-color: var(--sl-color-white); }
+starlight-toc a[aria-current='true'], starlight-toc a[aria-current='true']:hover { color: var(--sl-color-white); font-weight: 650; }
+
+/* A mark on the page, and not a thing that floats over it. */
+.sl-menu-button { background: none !important; box-shadow: none !important; color: var(--sl-color-white) !important; }
+
+/* Large enough for a finger. */
+@media (max-width: 50rem) {
+  :root { --sl-menu-button-size: 2.75rem; }
+  .sl-menu-button { align-items: center; justify-content: center; }
+  .sidebar-content .top-level > li > a { padding-block: .75rem .65rem; }
 }
 
-/* On a touch screen the button to copy is always there, so the code must not show through it. */
+/* To the next page, as a sign points the way. */
+.pagination-links a { border-radius: 8px; box-shadow: none; }
+.pagination-links a[rel='next'] { background: #0b6042; border-color: #0b6042; color: #e2eee7; }
+.pagination-links a[rel='next'] .link-title { color: #fffaf2; }
+.pagination-links .link-title { font-weight: 700; }
+.pagination-links a[rel='next']:hover { background: #0a5539; }
+
+/* Orange would say that something is wrong. */
+site-search { --sl-color-accent: var(--sl-color-white); --sl-color-text-accent: var(--sl-color-white); }
+site-search :is(input, button, a):focus-visible { outline: 2px solid var(--sl-color-white); }
+site-search kbd[data-key]::before { content: attr(data-key); }
+
+/* Code, as the app shows it. */
+.sl-markdown-content :not(pre) > code { border-radius: 4px; }
+.expressive-code .frame { box-shadow: none; }
+.expressive-code pre { border-radius: 8px !important; }
+.expressive-code .frame.has-title pre { border-radius: 0 0 8px 8px !important; }
+.expressive-code .has-title .header { border-radius: 8px 8px 0 0; }
+
+/* A table about words, with the word first. */
+.sl-markdown-content td:first-child { white-space: normal; }
+.sl-markdown-content td:first-child code { white-space: nowrap; }
+@media (max-width: 40rem) {
+  .sl-markdown-content table, .sl-markdown-content :is(tbody, tr, td) { display: block; width: 100%; }
+  .sl-markdown-content thead { position: absolute; clip-path: inset(50%); }
+  .sl-markdown-content tr { padding: .8rem 0; border-bottom: 1px solid var(--sl-color-gray-5); background: none !important; }
+  .sl-markdown-content td:first-child code { white-space: normal; }
+  .sl-markdown-content td { padding: 0 !important; border: 0; } .sl-markdown-content td + td { margin-top: .3rem; }
+  .sl-markdown-content .expressive-code pre > code { font-size: .8125rem; }
+}
+/* On a touch screen the button to copy is always there, so it gets a place of its own. */
 @media (hover: none) {
-  .expressive-code .copy button {
-    background-color: var(--ec-frm-edBg, var(--sl-color-gray-6));
-    opacity: 1;
-  }
-  .expressive-code pre > code {
-    padding-inline-end: 3.5rem;
-  }
+  .expressive-code .copy button { opacity: 1; background-color: transparent; border: 0; box-shadow: none; }
+  .expressive-code .copy button::before { border: 0; }
+  .expressive-code .copy button div { opacity: 0 !important; }
+  .expressive-code .frame:not(.has-title) pre { padding-top: 2.25rem; }
+  .expressive-code .frame.has-title .copy { inset-block-start: 0; }
 }
