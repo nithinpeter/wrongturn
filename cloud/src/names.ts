@@ -10,7 +10,7 @@ const AFTER_SIGN_IN = [
   '/',
   '/(?:new|account)',
   '/invite/[\\w-]{1,100}',
-  '/p/[a-z0-9]{10}(?:/(?:connect|settings|day/[\\d-]{10}|c/[\\w-]{1,100}))?',
+  '/p/[a-z0-9]{10}(?:/(?:connect|settings|day/[\\d-]{10}(?:\\?(?:agent|rule|all)=[\\w%=&.+*-]{1,1000})?|c/[\\w-]{1,100}))?',
 ];
 const NEXT = new RegExp(`^(?:${AFTER_SIGN_IN.join('|')})$`);
 

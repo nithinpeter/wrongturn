@@ -31,3 +31,10 @@
 .site-title img {
   height: 2.6rem;
 }
+
+/* The page you are on is marked, and not louder than the page itself. */
+.sidebar-content a[aria-current='page'],
+.sidebar-content a[aria-current='page']:is(:hover, :focus) {
+  background-color: var(--sl-color-gray-5);
+  color: var(--sl-color-white);
+}

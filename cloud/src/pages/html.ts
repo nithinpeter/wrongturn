@@ -29,7 +29,7 @@ const ICON = `<link rel="icon" href="data:image/svg+xml,${encodeURIComponent('<s
 /** The docs. */
 export const SITE = 'https://wrongturn.westringia.com';
 
-/** Orange means wrong. Focus, links and buttons that delete are not wrong, so they have no color. */
+/** Orange means that something is wrong, or cannot be undone. Nothing else has a color. */
 const STYLE = `
 :root { color-scheme: light dark; --paper: light-dark(#fbfaf7, #0c0a09); --raised: light-dark(#f3f0eb, #1b1815); --line: light-dark(#d9d4cb, #37322d); --field: light-dark(#817a71, #817a71); --ink: light-dark(#0c0a09, #f4efe7); --soft: light-dark(#5d5750, #b0a99f); --wrong: light-dark(#b04508, #ff9354); --gutter: clamp(1rem, 4vw, 3rem); --mono: 'Overpass Mono', ui-monospace, Menlo, Consolas, monospace; }
 * { box-sizing: border-box; }
@@ -43,7 +43,7 @@ a:hover { text-decoration-thickness: 2px; }
 
 header.top { padding: .6rem var(--gutter); border-bottom: 1px solid var(--line); display: flex; gap: .25rem .6rem; align-items: center; min-height: 4.15rem; }
 header.top a { text-decoration: none; }
-header.top a:hover { text-decoration: underline; }
+header.top a:hover, header.top .end a[aria-current] { text-decoration: underline; }
 header.top .home svg { display: block; height: 2.9rem; width: 8.46rem; }
 .crumbs { display: flex; flex-wrap: wrap; gap: .1rem .6rem; align-items: center; min-width: 0; }
 .crumb { display: flex; gap: .6rem; align-items: center; min-width: 0; }
@@ -51,6 +51,7 @@ header.top .home svg { display: block; height: 2.9rem; width: 8.46rem; }
 .crumb > button { flex: none; }
 .end { margin-left: auto; display: flex; gap: 1rem; align-items: center; flex: none; }
 button.chevron { background: none; border: 1px solid transparent; color: var(--soft); padding: .15rem .3rem; line-height: 0; margin-left: -.45rem; }
+button.chevron.named { display: inline-flex; gap: .4rem; align-items: center; color: inherit; line-height: inherit; margin-left: -.3rem; }
 button.chevron:hover, button.chevron:focus-visible { border-color: var(--line); color: var(--ink); }
 button.me { background: none; color: var(--ink); border: 1px solid var(--field); width: 2.1rem; height: 2.1rem; padding: 0; font-weight: 600; line-height: 1; }
 button.me:hover { background: var(--raised); }
@@ -63,12 +64,15 @@ button.me:hover { background: var(--raised); }
 .menu p { padding: .45rem .6rem; margin: 0; overflow-wrap: anywhere; font-size: .875rem; }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: .4rem 0; }
 .menu form { margin: 0; }
+/* Asks once more, beside the button that was pressed. */
+.menu.sure { inset: 0; margin: auto; height: fit-content; padding: 1rem; text-align: left; white-space: normal; }
+.sure p { padding: 0; margin: 0 0 .9rem; }
+.sure button { width: auto; text-align: center; border: 1px solid; border-radius: 4px; padding: .5rem 1rem; color: var(--wrong); }
 
 main { flex: 1; width: 100%; padding: clamp(1.5rem, 4vw, 2.5rem) var(--gutter) 5rem; max-width: 90rem; }
 main:focus { outline: none; }
 h1 { font-size: clamp(1.7rem, 3vw, 2.1rem); line-height: 1.15; letter-spacing: -.02em; margin: 0 0 .75rem;  overflow-wrap: anywhere; text-wrap: balance; }
 h2 { font-size: 1.15rem; line-height: 1.3; margin: 0 0 .5rem; }
-h3 { font-size: 1rem; margin: 1.5rem 0 .4rem; }
 p { margin: 0 0 .8rem; max-width: 62ch; overflow-wrap: break-word; }
 .soft { color: var(--soft); }
 .wrong { color: var(--wrong); }
@@ -76,8 +80,7 @@ p { margin: 0 0 .8rem; max-width: 62ch; overflow-wrap: break-word; }
 code, pre { font-family: var(--mono); font-size: .875em; }
 :not(pre) > code { overflow-wrap: anywhere; }
 pre { margin: 0; white-space: pre; overflow-x: auto; }
-.alert { border-left: 4px solid var(--wrong); padding: .3rem 0 .3rem .9rem; margin: 0 0 1.5rem; color: var(--wrong); }
-.label { border: 1px solid var(--line); border-radius: 4px; padding: 0 .4rem; font-size: .8125rem; font-weight: 400; color: var(--soft); white-space: nowrap; }
+.alert { background: var(--raised); border-radius: 4px; padding: .7rem 1rem; margin: 0 0 1.5rem; color: var(--wrong); width: fit-content; }
 
 table { border-collapse: collapse; width: 100%; }
 th { text-align: left; color: var(--soft); font-size: .875rem; }
@@ -85,6 +88,7 @@ th, td { padding: .6rem 1.25rem .6rem 0; border-bottom: 1px solid var(--line); v
 th:last-child, td:last-child { padding-right: 0; }
 td form { margin: 0; }
 td.act { text-align: right; white-space: nowrap; }
+td.act > button + button { margin-left: 1rem; }
 .any { overflow-wrap: anywhere; min-width: 9rem; }
 .scroll { overflow-x: auto; }
 .nowrap { white-space: nowrap; }
@@ -92,20 +96,15 @@ td.act { text-align: right; white-space: nowrap; }
 form.row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin: 1rem 0 0; }
 form.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; justify-items: start; margin: 1.5rem 0 0; }
 label { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; font-weight: 600; max-width: 100%; }
-label > span { font-weight: 400; color: var(--soft); font-size: .875rem; max-width: 52ch; }
-input, select, textarea { font: inherit; font-weight: 400; color: inherit; background: var(--paper); border: 1px solid var(--field); border-radius: 4px; padding: .5rem .7rem; width: 20rem; max-width: 100%; }
-textarea { width: 36rem; min-height: 6rem; resize: vertical; }
+input, select { font: inherit; font-weight: 400; color: inherit; background: var(--paper); border: 1px solid var(--field); border-radius: 4px; padding: .5rem .7rem; width: 20rem; max-width: 100%; }
 ::placeholder { color: var(--soft); opacity: 1; }
-select { width: auto; }
-label.check { display: grid; grid-template-columns: auto 1fr; gap: 0 .6rem; font-weight: 400; }
-label.check input { width: 1.1rem; height: 1.1rem; margin: .2rem 0 0; accent-color: var(--ink); }
-label.check span { grid-column: 2; }
-fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: .6rem; min-width: 0; }
-legend { padding: 0; font-weight: 600; margin-bottom: .4rem; }
+select { width: auto; min-height: 2.625rem; }
 button, a.button { font: inherit; display: inline-block; color: var(--paper); background: var(--ink); border: 1px solid var(--ink); border-radius: 4px; padding: .5rem 1rem; cursor: pointer; text-decoration: none; }
 button:hover, a.button:hover { opacity: .85; }
 button:disabled { opacity: .5; cursor: default; }
-button.outline, a.outline { color: inherit; background: none; border-color: var(--field); }
+button.outline { color: inherit; background: none; border-color: var(--field); }
+button.danger { color: var(--wrong); background: none; border-color: currentColor; }
+button.outline:hover, button.danger:hover { background: var(--raised); opacity: 1; }
 button.link { color: inherit; background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: .2em; }
 
 /* One thing to change: what it is on the left, how on the right. */
@@ -114,7 +113,6 @@ h1 + .set { margin-top: 1.75rem; }
 .set > * { min-width: 0; }
 .set > :first-child p { color: var(--soft); font-size: .9375rem; }
 .set form.row:first-child, .set form.stack:first-child { margin-top: 0; }
-.set details { margin-top: 1.25rem; }
 summary { cursor: pointer; font-weight: 600; }
 details > div { padding: 1rem 0 0; }
 
@@ -122,10 +120,10 @@ details > div { padding: 1rem 0 0; }
 .copy { display: flex; align-items: stretch; border: 1px solid var(--line); border-radius: 4px; background: var(--raised); margin: .75rem 0 1rem; overflow: hidden; }
 .copy pre { flex: 1; min-width: 0; padding: .75rem .9rem; }
 .copy pre:focus-visible { outline-offset: -2px; }
-.copy button { flex: none; width: 5.5rem; padding: .4rem 0; border: 0; border-left: 1px solid var(--line); border-radius: 0; background: none; color: inherit; font-size: .9375rem; }
-.copy button:hover { background: var(--line); opacity: 1; }
+.copy button { flex: none; width: 5.5rem; padding: .6rem 0; align-self: flex-start; border: 0; background: none; color: inherit; font-size: .9375rem; text-decoration: underline; text-underline-offset: .2em; }
+.copy button:hover { text-decoration-thickness: 2px; opacity: 1; }
 
-/* Beside a page with one thing to do: a line, and one that leaves it. */
+/* Beside the way in: a line, and one that leaves it. */
 .beside { display: grid; grid-template-columns: minmax(0, 30rem) minmax(0, 1fr); gap: 3rem; max-width: none; }
 .beside > svg { justify-self: end; width: 100%; max-width: 30rem; height: 26rem; }
 footer { padding: 1.25rem var(--gutter); border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; color: var(--soft); font-size: .875rem; }
@@ -137,12 +135,12 @@ footer { padding: 1.25rem var(--gutter); border-top: 1px solid var(--line); disp
   .menu { top: 7.5rem; }
   .set { grid-template-columns: minmax(0, 1fr); padding: 1.5rem 0; }
   th, td { padding-right: .8rem; }
+  .wide { display: none; }
   form:not(.row) > label, form.row > label:has(input) { width: 100%; }
-  input:not([type=checkbox]), textarea { width: 100%; }
+  input { width: 100%; }
 }
 /* Next to the button that opened it, where the browser can do that. */
-@supports (position-area: bottom) { .menu { inset: auto; margin: .35rem 0; position-area: bottom span-right; position-try-fallbacks: flip-inline; } .menu.right { inset: auto; position-area: bottom span-left; } }
-@media (prefers-reduced-motion: no-preference) { .waiting::before { animation: wait 1.6s ease-in-out infinite; } @keyframes wait { 50% { opacity: .25; } } }
+@supports (position-area: bottom) { .menu { inset: auto; margin: .35rem 0; position-area: bottom span-right; position-try-fallbacks: flip-inline; } .menu.right { inset: auto; position-area: bottom span-left; } .menu.sure { inset: auto; margin: .35rem 0; } }
 `;
 
 export const road = raw('<svg viewBox="0 0 480 416" fill="none" stroke-width="7" aria-hidden="true" preserveAspectRatio="xMaxYMin meet"><path stroke="currentColor" d="M150 416V0"/><path stroke="var(--wrong)" d="M150 262L262 118H480"/><g fill="var(--paper)" stroke-width="5"><g stroke="currentColor"><circle cx="150" cy="358" r="10"/><circle cx="150" cy="284" r="10"/><circle cx="150" cy="112" r="10"/><circle cx="150" cy="38" r="10"/></g><g stroke="var(--wrong)"><circle cx="318" cy="118" r="10"/><circle cx="420" cy="118" r="10"/></g></g></svg>');
@@ -154,22 +152,25 @@ export interface Place {
   /** Theirs, to switch between. */
   projects?: Project[];
   project?: Project;
-  /** The last crumb, when the page is not the project itself. */
-  here?: string;
+  /** A day of the project, to go back to. */
+  day?: { name: string; link: string };
+  /** The link in the header that leads to this very page. */
+  here?: 'connect' | 'settings' | 'sign-in';
   style?: string;
 }
 
 const slash = html`<span class="soft" aria-hidden="true">/</span>`;
 export const home = ({ slug }: Project) => `/p/${slug}`;
 
-function header({ person, projects = [], project, here }: Place): Html {
-  const switcher = person && html`<button type="button" class="chevron" popovertarget="projects" aria-label="Switch project"><svg width="12" height="16" viewBox="0 0 12 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 6L6 2.5 9.5 6M2.5 10L6 13.5 9.5 10"/></svg></button>
+function header({ person, projects = [], project, day, here }: Place): Html {
+  const current = (one: Place['here']) => one === here && html` aria-current="page"`;
+  const switcher = person && (project || projects.length > 0) && html`<button type="button" class="chevron${!project && ' named'}" popovertarget="projects"${project && html` aria-label="Switch project"`}>${!project && 'Projects'}<svg width="12" height="16" viewBox="0 0 12 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 6L6 2.5 9.5 6M2.5 10L6 13.5 9.5 10"/></svg></button>
 <div class="menu" id="projects" popover>${projects.map((one) => html`<a href="${home(one)}"${one.slug === project?.slug && html` aria-current="true"`}>${one.name}</a>`)}<hr><a href="/new">New project</a></div>`;
   const account = person && html`<button type="button" class="me" popovertarget="me" aria-label="Your account, ${person.name}">${[...person.name.trim()][0]?.toUpperCase() ?? '?'}</button>
 <div class="menu right" id="me" popover><p><b>${person.name}</b><br><span class="soft">${person.email}</span></p><hr><a href="/account">Account</a><form method="post" action="/logout"><button>Sign out</button></form></div>`;
   return html`<header class="top"><a class="home" href="/" aria-label="wrongturn">${raw(LOGO)}</a>
-<nav class="crumbs" aria-label="Where you are">${project && html`<span class="crumb">${slash}<a href="${home(project)}">${project.name}</a>${switcher}</span>`}${here && html`<span class="crumb">${slash}<span aria-current="page">${here}</span></span>`}</nav>
-<div class="end">${project && person && html`<a href="${home(project)}/connect">Connect</a><a href="${home(project)}/settings">Settings</a>`}${!person && here !== 'Sign in' && html`<a href="/login">Sign in</a>`}${account}</div></header>`;
+<nav class="crumbs" aria-label="Where you are">${project ? html`<span class="crumb">${slash}<a href="${home(project)}">${project.name}</a>${switcher}</span>` : switcher && html`<span class="crumb">${slash}${switcher}</span>`}${day && html`<span class="crumb">${slash}<a href="${day.link}">${day.name}</a></span>`}</nav>
+<div class="end">${project && person && html`<a href="${home(project)}/connect"${current('connect')}>Connect</a><a href="${home(project)}/settings"${current('settings')}>Settings</a>`}${!person && here !== 'sign-in' && html`<a href="/login">Sign in</a>`}${account}</div></header>`;
 }
 
 /** `name` is the function's name, which decides the script and with it the policy. */
@@ -196,7 +197,7 @@ ${(SCRIPTS[name] ?? []).map(({ type, text }) => html`<script${type && html` type
 }
 
 export const main = (body: Html, kind = '') => html`<main id="main" tabindex="-1" class="${kind}">${body}</main>`;
-/** For a page with one thing to do. */
+/** For signing in, and for an invite. */
 export const beside = (body: Html) => main(html`<div>${body}</div>${road}`, 'beside');
 
 export const problem = (text: string | undefined) => text && html`<p class="alert" role="alert">${text}</p>`;
@@ -208,12 +209,13 @@ export const copyable = (text: string, label: string) =>
 export const set = (id: string, title: string, about: Html | undefined, body: Html) =>
   html`<section class="set" id="${id}" aria-labelledby="${id}-title"><div><h2 id="${id}-title">${title}</h2>${about}</div><div>${body}</div></section>`;
 
+/** A button that asks once more before it does something that cannot be undone. */
+export const sure = ({ id, name, kind = 'link', text, action, does }: { id: string; name: string; kind?: 'link' | 'danger'; text: string; action: string; does: string }) =>
+  html`<button type="button" class="${kind}" popovertarget="${id}">${name}</button><div class="menu right sure" id="${id}" popover><p>${text}</p><form method="post" action="${action}"><button>${does}</button></form></div>`;
+
 export const plural = (count: number, word: string) => `${count.toLocaleString('en')} ${word}${count === 1 ? '' : 's'}`;
-/** `a, b and c` */
-export const listed = (names: string[]) => new Intl.ListFormat('en-GB').format(names);
 
 const day = (date: Date) => date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-export const on = (date: Date) => html`<time datetime="${date.toISOString()}" class="nowrap">${day(date)}</time>`;
 
 /** As it was when the page was made. The exact time is in the title. */
 export function ago(date: Date): Html {

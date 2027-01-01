@@ -16,6 +16,8 @@ export default defineConfig({
         { tag: 'meta', attrs: { property: 'og:image', content: 'https://wrongturn.westringia.com/og.png' } },
         { tag: 'link', attrs: { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' } },
       ],
+      // No picture of a window around a command.
+      expressiveCode: { defaultProps: { overridesByLang: { bash: { frame: 'none' } } } },
       customCss: ['@fontsource-variable/overpass', '@fontsource-variable/overpass-mono', './src/styles/theme.css'],
       sidebar: ['quickstart', 'send', 'rules', 'every-night', 'golden-dataset', 'your-own-tests', 'langfuse'],
     }),

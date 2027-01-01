@@ -273,17 +273,17 @@ export async function createApp(options: AppOptions): Promise<Server & { routes:
     const today = Date.now();
     const days = await inTurn(project.slug, response, () => traces.days(isoDay(today - (DAYS_SHOWN - 1) * DAY_MS), isoDay(today)));
     const all = Array.from({ length: DAYS_SHOWN }, (_, index) => isoDay(today - (DAYS_SHOWN - 1 - index) * DAY_MS));
-    sendPage(call, dashboardPage(await placeOf(person, project), project, all, days));
+    sendPage(call, dashboardPage(await placeOf(person, project), project, all, days, call.query.get('broken') === 'all'));
   });
   inProject('member', 'GET', '/connect', async (call) => {
     const { person, project, traces, request } = call;
     sendPage(call, connectPage(await placeOf(person, project), project, { publicUrl, keys: newKeys(request, project.slug), isEmpty: await traces.isEmpty() }), 'copy');
   });
   inProject('member', 'GET', '/day/{day}', async (call) => {
-    const { person, project, traces, params, query, response } = call;
+    const { person, project, role, traces, params, query, response } = call;
     const day = realDay(params.day!);
     const [found] = await inTurn(project.slug, response, () => traces.days(day, day));
-    sendPage(call, dayPage(await placeOf(person, project), project, found ?? { day, lines: [], warnings: [], reports: [] }, { agent: query.get('agent') ?? undefined, rule: query.get('rule') ?? undefined }));
+    sendPage(call, dayPage(await placeOf(person, project), project, found ?? { day, lines: [], warnings: [], reports: [] }, { agent: query.get('agent') ?? undefined, rule: query.get('rule') ?? undefined, all: query.get('all') ?? undefined }, role === 'owner'));
   });
   inProject('owner', 'POST', '/day/{day}/delete', async (call) => {
     await call.traces.deleteDay(realDay(call.params.day!));
@@ -392,7 +392,7 @@ export async function createApp(options: AppOptions): Promise<Server & { routes:
       if (wait !== undefined) response.setHeader('retry-after', String(wait));
       if (/^\/(?:api|v1)\/|^\/login\/firebase$/.test(url.pathname)) return sendJson(response, { error: message }, status);
       if (status === 401) {
-        const next = route?.method === 'GET' ? safeNext(url.pathname) : '';
+        const next = route?.method === 'GET' ? safeNext(url.pathname + url.search) || safeNext(url.pathname) : '';
         return redirect(response, next ? `/login?next=${encodeURIComponent(next)}` : '/login');
       }
       sendPage({ request, response }, messagePage(status === 404 ? 'Not found' : 'That did not work', sentence(message)), 'plain', status);

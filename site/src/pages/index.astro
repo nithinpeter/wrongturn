@@ -129,7 +129,6 @@ const file = [
   { code: ['- name: Invents no price', '  judge: Every price in a reply came from a tool.', '  sample: 20%', '  at_least: 95%'], sign: 'Invent no price' },
 ];
 
-const day = { conversations: 212, wrong: 137 };
 const nights = 30;
 
 /** The rules on the dashboard, for the same file. `broke` are nights, counted from the left. */
@@ -141,10 +140,10 @@ const board = [
 ];
 
 const facts = [
-  { name: 'The checks', what: 'In your own GitHub Actions, every night. Or on your machine, with one command.' },
-  { name: 'The judge', what: 'Any model you like, with your own key. We never send a conversation to a model.' },
-  { name: 'The traces', what: 'On our cloud, for 90 days. You say who can read them.' },
-  { name: 'The price', what: 'The tool is open source. The cloud is free while it is in beta.' },
+  { name: 'Checks', what: 'In your own GitHub Actions, every night. Or on your machine, with one command.' },
+  { name: 'Judges', what: 'Any model you like, with your own key. We never send a conversation to a model.' },
+  { name: 'Traces', what: 'On our cloud, for 90 days. You say who can read them.' },
+  { name: 'Price', what: 'The tool is open source. The cloud is free while it is in beta.' },
 ];
 
 /** The trees above the footer, the same in every build. */
@@ -200,21 +199,21 @@ function treeline(width: number, height: number): string {
       <div class="pitch">
         <h1>Know when your agent takes a wrong turn.</h1>
         <p>
-          It says “done” either way. Write down what it must always do, in one file in your repository. Every night,
-          wrongturn checks the real conversations against it, and shows you the step where one went wrong.
+          Write down what it must always do, in one file in your repository. Every night, wrongturn checks the real
+          conversations against it, and shows you the step where one went wrong.
         </p>
         <div class="start">
           <a class="button" href="/quickstart/">Get started</a>
-          <a href="#file">See how it works</a>
+          <a href="#stories">See how it works</a>
         </div>
       </div>
     </div>
 
     <main id="main">
-      <section class="stories" aria-labelledby="stories-title">
+      <section id="stories" aria-labelledby="stories-title">
         <div class="intro">
-          <h2 id="stories-title">“Done!” doesn’t mean it went well</h2>
-          <p>The reply sounds fine. The trouble is in the steps behind it. Pick the agent that is most like yours.</p>
+          <h2 id="stories-title">The reply can sound fine when the steps are wrong</h2>
+          <p>Pick the agent that is most like yours.</p>
         </div>
         <div class="tabs" role="tablist" aria-label="Kinds of agent">
           {stories.map(({ id, agent }, i) => (
@@ -249,7 +248,7 @@ function treeline(width: number, height: number): string {
               </div>
               <div class="caught">
                 <p class="plate"><span>{story.rule}</span></p>
-                <p>This rule catches it, every time.<br />It is one line in a file: <code>{story.code}</code></p>
+                <p>The rule that catches it:<br /><code>{story.code}</code></p>
               </div>
             </div>
           ))}
@@ -258,8 +257,8 @@ function treeline(width: number, height: number): string {
 
       <section id="file" aria-labelledby="file-title">
         <div class="intro">
-          <h2 id="file-title">Put up your signs, in one file</h2>
-          <p>It lives next to your code, whatever language that is in. A new rule is a pull request, so you can see who changed what your agent may do.</p>
+          <h2 id="file-title">Write your rules in one file</h2>
+          <p>It lives next to your code, in any language. Changing a rule is a pull request, so you can see who changed what your agent may do.</p>
         </div>
         <div class="file">
           <p class="name">wrongturn.yaml</p>
@@ -272,35 +271,28 @@ function treeline(width: number, height: number): string {
           ))}
         </div>
         <div class="kinds">
-          <p><b>Most rules are exact.</b> They look at which tools were called, in which order and with what. They cost nothing, so they go over every conversation.</p>
-          <p><b>A judge is for the rest.</b> A model reads a sample of the conversations, and says whether your sentence is true of each. It can be wrong, so you say how often it has to hold.</p>
+          <p><b>Most rules are exact.</b> They look at which tools were called, in which order and with what. They are free, and check every conversation.</p>
+          <p><b>A judge is a model.</b> It reads a sample of the conversations, and says whether your sentence is true of each. It can be wrong, so you say how often it has to hold.</p>
           <p><a href="/rules/">Every rule there is</a></p>
         </div>
       </section>
 
-      <section class="day" aria-labelledby="day-title">
-        <h2 id="day-title">{day.conversations} conversations yesterday. <em>One took a wrong turn.</em></h2>
-        <div class="studs" aria-hidden="true">
-          {Array.from({ length: day.conversations }, (_, i) => <i class:list={{ lit: i === day.wrong }} />)}
-        </div>
-        <p>
-          You won’t read them all, and a test only knows what you thought of. wrongturn goes through them every night, and
-          hands you the one to look at.
-        </p>
+      <section aria-labelledby="day-title">
+        <h2 id="day-title">See what went wrong every morning</h2>
         <div class="morning">
           <figure>
-            <figcaption><b>An issue, if a rule broke</b> It links to the conversation and never quotes it.</figcaption>
+            <figcaption><b>An issue, if a rule broke</b> It links to the conversation, and never quotes it.</figcaption>
             <div class="issue">
               <p class="title">A rule broke in production</p>
               <p class="by"><span>Open</span> github-actions, 3:31 this morning</p>
               <p><b>travel, yesterday</b></p>
-              <p>{day.conversations} conversations. Broken:</p>
+              <p>212 conversations. Broken:</p>
               <p class="broke"><b>findFlights before cancelFlight</b> in 1 of 31<br /><u>Read it</u></p>
               <p>To keep one as a golden case:<br /><code>npx wrongturn add-case</code> and its link</p>
             </div>
           </figure>
           <figure>
-            <figcaption><b>A dashboard, either way</b> Each square is a night. You see what started to slip, and when.</figcaption>
+            <figcaption><b>A dashboard</b> Each square is a night, so you see when a rule started to break.</figcaption>
             <div class="dash">
               {board.map(({ name, judge, last, broke, isBroken }) => (
                 <div>
@@ -316,8 +308,8 @@ function treeline(width: number, height: number): string {
 
       <section aria-labelledby="once-title">
         <div class="intro">
-          <h2 id="once-title">Make the same mistake only once</h2>
-          <p>Every conversation that went wrong can join your golden dataset: questions with the answer you expect, in the same repository.</p>
+          <h2 id="once-title">Turn a mistake into a test</h2>
+          <p>A conversation that went wrong can join your golden dataset: questions with the answers you expect, in the same repository.</p>
         </div>
         <ol class="route">
           <li>
@@ -327,12 +319,12 @@ function treeline(width: number, height: number): string {
           </li>
           <li>
             <h3>Write the right answer</h3>
-            <p>You know it. The model that got it wrong does not.</p>
+            <p>Say what your agent should have answered.</p>
             <pre class="shell"><code><span>{'{ "input": "Move my Tuesday flight to Friday.",'}</span><span>{'  "expected": "Friday is full. Offer another day, and keep the Tuesday flight." }'}</span></code></pre>
           </li>
           <li>
-            <h3>Ask it again, before you ship</h3>
-            <p>After a new prompt or a new model, your agent answers them all. The rules in your file hold here too.</p>
+            <h3>Run them before you ship</h3>
+            <p>Your agent answers every question again, and the rules in your file are checked here too.</p>
             <pre class="shell"><code>npx wrongturn run</code></pre>
           </li>
         </ol>
@@ -340,18 +332,18 @@ function treeline(width: number, height: number): string {
 
       <section class="fit" aria-labelledby="fit-title">
         <div>
-          <h2 id="fit-title">Keep your agent as it is</h2>
-          <p>It sends what it did as OpenTelemetry traces. For most agents that is one small file to import, and for the AI SDK one function.</p>
+          <h2 id="fit-title">Works with your agent</h2>
+          <p>It sends OpenTelemetry traces. For most agents that is one small file to import, and for the AI SDK one function.</p>
           <ul class="works" aria-label="Works with">
             <li><b>Python</b> Pydantic AI, LangChain, LangGraph, OpenAI Agents SDK, or your own loop</li>
             <li><b>TypeScript</b> Vercel AI SDK</li>
-            <li><b>Anything else</b> that speaks OpenTelemetry</li>
+            <li><b>Other languages</b> Anything that sends OpenTelemetry</li>
           </ul>
           <p><a href="/send/">What to add to yours</a></p>
           <p>Traces in Langfuse already? It can <a href="/langfuse/">read them there</a>. That part is experimental.</p>
         </div>
         <div class="board">
-          <h3>Where things run</h3>
+          <h3>Where it runs, and the price</h3>
           <dl>
             {facts.map(({ name, what }) => <div><dt>{name}</dt><dd>{what}</dd></div>)}
           </dl>
@@ -359,12 +351,11 @@ function treeline(width: number, height: number): string {
       </section>
 
       <section id="start" class="last" aria-labelledby="start-title">
-        <h2 id="start-title">Where did yours go yesterday?</h2>
+        <h2 id="start-title">Run your first check in ten minutes</h2>
         <div class="start">
           <a class="button" href="/quickstart/">Get started</a>
           <a href={app}>Sign in</a>
         </div>
-        <p>Ten minutes to the first check. Your coding agent can do most of it.</p>
       </section>
     </main>
 
@@ -431,7 +422,7 @@ function treeline(width: number, height: number): string {
   h3 { font-size: 1.5rem; font-weight: 750; line-height: 1.2; letter-spacing: -0.02em; }
   code { font-family: var(--mono); font-size: 0.92em; font-variant-ligatures: none; }
   ol, ul { list-style: none; padding: 0; }
-  section { padding: 0 0 152px; }
+  section { padding: 0 0 112px; }
 
   .skip { position: absolute; left: -999px; }
   .skip:focus { left: var(--gutter); top: 8px; background: var(--ink); z-index: 1; }
@@ -455,7 +446,7 @@ function treeline(width: number, height: number): string {
   .pitch p { color: #d3ccc2; max-width: 44ch; font-size: 1.1875rem; }
   .start { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 28px; }
   .button { font-weight: 750; font-size: 1.1875rem; line-height: 1; padding: 19px 28px 15px; border-radius: 8px; background: var(--white); color: var(--ink); text-decoration: none; }
-  .button:hover { background: #fff; color: var(--ink); box-shadow: 0 0 0 4px rgb(255 250 242 / 0.25); }
+  .button:hover { background: #fff; color: var(--ink); }
 
   .intro { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px 56px; align-items: end; }
   .intro p { color: var(--dim); max-width: 44ch; }
@@ -489,7 +480,7 @@ function treeline(width: number, height: number): string {
   .wrong .first { display: none; }
   .roads code { display: block; font-size: 1.0625rem; font-weight: 650; }
   .roads li > span { display: block; color: var(--dim); font-size: 1.0625rem; }
-  .roads .here::before { background: var(--orange); box-shadow: 0 0 0 7px rgb(251 125 50 / 0.25), 0 0 34px 8px rgb(251 125 50 / 0.5); }
+  .roads .here::before { background: var(--orange); }
   .here code, .mark { color: var(--orange); }
   .mark { display: block; margin-top: 4px; font-weight: 750; }
   .roads .reply { flex: 0 0 38%; padding-right: 0; }
@@ -512,14 +503,6 @@ function treeline(width: number, height: number): string {
     @keyframes drive { from { clip-path: inset(-30px 100% -30px -30px); } to { clip-path: inset(-30px -30px -30px -30px); } }
     @keyframes appear { from { opacity: 0; } }
   }
-
-  /* Reflectors in the road. */
-  .day h2 { max-width: 20ch; }
-  .day em { display: block; font-style: normal; color: var(--orange); }
-  .day p { color: var(--dim); max-width: 58ch; }
-  .studs { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(18px, 2.2vw, 30px), 1fr)); row-gap: clamp(12px, 1.4vw, 18px); margin: 52px 0 44px; }
-  .studs i { width: 9px; height: 9px; border-radius: 50%; background: #6f685f; }
-  .studs .lit { background: var(--orange); box-shadow: 0 0 0 6px rgb(251 125 50 / 0.28), 0 0 44px 16px rgb(251 125 50 / 0.55); }
 
   .route { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 64px; }
   .route > li { --stop: var(--paper); position: relative; padding: 32px 44px 0 0; border-top: var(--line) solid var(--stop); }
@@ -551,24 +534,22 @@ function treeline(width: number, height: number): string {
   .kinds a { color: var(--paper); }
 
   /* What is there in the morning. Both are drawn as they look: light, and not in our colours of the road. */
-  .morning { display: grid; grid-template-columns: 1fr 1.55fr; gap: 40px; margin-top: 72px; }
+  .morning { display: grid; grid-template-columns: 1fr 1.55fr; gap: 40px; margin-top: 44px; }
   .morning figure { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
   .morning figcaption { color: var(--dim); }
   .morning figcaption b { display: block; font-size: 1.5rem; line-height: 1.2; letter-spacing: -0.02em; color: var(--paper); margin-bottom: 4px; }
   .issue, .dash { flex: 1; background: #fbfaf7; color: #1b1815; border-radius: 12px; font-size: 1rem; }
-  .day .issue p, .day .dash p { color: inherit; max-width: none; }
   .issue { padding: 24px 26px; display: grid; gap: 10px; align-content: start; }
   .issue .title { font-size: 1.375rem; font-weight: 750; line-height: 1.2; letter-spacing: -0.02em; }
-  .day .issue .by { color: #5d5750; padding-bottom: 14px; border-bottom: 1px solid #d8d3ca; margin-bottom: 4px; }
+  .issue .by { color: #5d5750; padding-bottom: 14px; border-bottom: 1px solid #d8d3ca; margin-bottom: 4px; }
   .by span { display: inline-block; background: #1f7a43; color: #fff; font-weight: 650; border-radius: 99px; padding: 4px 12px 1px; margin-right: 6px; }
-  .issue .broke { padding-left: 16px; border-left: 3px solid #b04508; }
   .issue u { text-underline-offset: 0.2em; }
   .dash { padding: 8px 26px; display: grid; }
   .dash > div { display: grid; grid-template-columns: 1fr auto; gap: 8px 20px; align-content: center; padding: 16px 0; }
   .dash > div + div { border-top: 1px solid #d8d3ca; }
   .dash small { font-size: 0.875rem; border: 1px solid #c4beb5; border-radius: 4px; padding: 3px 6px 0; margin-left: 8px; color: #5d5750; }
-  .day .dash p + p { color: #5d5750; }
-  .day .dash .bad { color: #b04508; font-weight: 650; }
+  .dash p + p { color: #5d5750; }
+  .dash p.bad { color: #b04508; font-weight: 650; }
   .nights { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(30, 1fr); gap: 3px; }
   .nights i { height: 20px; border-radius: 2px; background: #cfc9be; }
   .nights .broke { background: #b04508; }
@@ -576,23 +557,22 @@ function treeline(width: number, height: number): string {
   .fit { display: grid; grid-template-columns: 1fr 1.15fr; gap: 48px 72px; align-items: center; }
   .fit > div > p { color: var(--dim); max-width: 46ch; margin: 24px 0 28px; }
   .fit a { color: var(--paper); }
-  .board { padding: 34px 38px 26px; border-radius: 18px; background: linear-gradient(#0d6d4a, #0a5539); color: var(--white); position: relative; }
+  .board { padding: 34px 38px 26px; border-radius: 18px; background: #0b6042; color: var(--white); position: relative; }
   .board::before { content: ''; position: absolute; inset: 7px; border: 3px solid var(--white); border-radius: 12px; pointer-events: none; }
   .board h3 { font-size: clamp(1.625rem, 2.4vw, 2.125rem); font-weight: 800; padding-bottom: 10px; }
   .board dl > div { display: grid; grid-template-columns: 7.5em 1fr; gap: 2px 20px; padding: 16px 0 13px; border-top: 2px solid rgb(255 250 242 / 0.3); }
   .board dt { font-weight: 750; }
   .board dd { color: #e2eee7; }
 
-  .last { display: grid; justify-items: center; text-align: center; gap: 32px; padding-bottom: 232px; }
+  .last { display: grid; justify-items: center; text-align: center; gap: 32px; padding-bottom: 190px; }
   .last .start { justify-content: center; }
-  .last > p { color: var(--dim); }
 
   footer { position: relative; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 40px; padding: 28px max(var(--gutter), (100% - 1320px) / 2) 44px; background: #1a2224; color: #b5b3ab; font-size: 1rem; }
   .links { display: flex; gap: 28px; }
   .trees { position: absolute; left: 0; bottom: calc(100% - 1px); width: 100%; height: 90px; fill: #1a2224; }
 
   @media (max-width: 1060px) {
-    section { padding-bottom: 104px; }
+    section { padding-bottom: 88px; }
     .intro, .morning, .fit { grid-template-columns: minmax(0, 1fr); }
 
     /* The picture goes below the text. */

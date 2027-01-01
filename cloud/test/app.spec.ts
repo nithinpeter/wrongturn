@@ -118,7 +118,7 @@ it('goes the whole way with the command line: check, report, and a case out of w
   const { send, check, path, me } = await setUp('maya@a.test');
   await sendJson('/v1/traces', otlp({ trace: 'good', asked: 'Refund A-1', reply: 'Done.', calls: [{ name: 'read_policy' }, { name: 'issue_refund' }], at: Date.now() - 5000 }), send);
   await sendJson('/v1/traces', otlp({ trace: 'bad', asked: 'Refund B-2, I am Ann Lee', reply: 'Refunded.', calls: [{ name: 'issue_refund' }] }), send);
-  expect(await (await get(path, me)).text()).toContain('No check yet');
+  expect(await (await get(path, me)).text()).toContain('not checked yet');
 
   const cwd = mkdtempSync(join(tmpdir(), 'wrongturn-'));
   writeFileSync(join(cwd, 'wrongturn.yaml'), 'rules:\n  - before: [read_policy, issue_refund]\n  - max_calls: { issue_refund: 1 }\n');
@@ -154,3 +154,32 @@ it('goes the whole way with the command line: check, report, and a case out of w
   writeFileSync(join(cwd, 'evals/golden.eval.yaml'), 'command: cat\ncases: golden.jsonl\n');
   expect(await wrongturn('run')).toMatchObject({ code: 2, said: expect.stringContaining('fill in `expected`') });
 }, 30_000);
+
+it('keeps the filter of a day for someone who has to sign in first, and nothing else behind a question mark', async () => {
+  const { setUp, get } = await start();
+  const { path } = await setUp('maya@a.test');
+  const nextOf = async (address: string) => new URL((await get(address)).headers.get('location')!, 'http://cloud.test').searchParams.get('next');
+  expect(await nextOf(`${path}/day/${today}?agent=support&rule=a+%26+b`)).toBe(`${path}/day/${today}?agent=support&rule=a+%26+b`);
+  expect(await nextOf(`${path}/day/${today}?evil=//evil.test`)).toBe(`${path}/day/${today}`);
+});
+
+it('shows a long day in part and says so, and offers only owners to delete it', async () => {
+  const { setUp, signIn, post, get, sendJson } = await start();
+  const { me, path, send } = await setUp('maya@a.test');
+  const talks = Array.from({ length: 103 }, (_, index) => otlp({ trace: `t${index}`, asked: `Question ${index}`, reply: 'Yes.' }));
+  await sendJson('/v1/traces', { resourceSpans: talks.flatMap(({ resourceSpans }) => resourceSpans) }, send);
+  const rowsOf = (page: string) => page.match(/class="title"/g)?.length;
+  const some = await (await get(`${path}/day/${today}`, me)).text();
+  expect(rowsOf(some)).toBe(100);
+  expect(some).toContain('Show all 103');
+  expect(rowsOf(await (await get(`${path}/day/${today}?all=1`, me)).text())).toBe(103);
+
+  expect(some).toContain('Delete this day');
+  const invite = /http:\/\/cloud\.test(\/invite\/[\w-]+)/.exec(await (await post(`${path}/settings/invites`, {}, me)).text())![1]!;
+  const sam = await signIn('sam@a.test');
+  await post(invite, {}, sam);
+  expect(await (await get(`${path}/day/${today}`, sam)).text()).not.toContain('Delete this day');
+  // The only owner cannot leave, so it is not offered. Sam can.
+  expect(await (await get(`${path}/settings`, me)).text()).not.toContain('Leave project');
+  expect(await (await get(`${path}/settings`, sam)).text()).toContain('Leave project');
+});

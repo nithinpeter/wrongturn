@@ -26,7 +26,7 @@ export function signInPage({ next, firebase }: { next: string; firebase: { apiKe
 <button>Sign in</button>
 </form>`;
 
-  return page('signIn', 'Sign in', { style: STYLE, here: 'Sign in' }, beside(html`<h1>Sign in</h1>
+  return page('signIn', 'Sign in', { style: STYLE, here: 'sign-in' }, beside(html`<h1>Sign in</h1>
 <p>A new account is made the first time.</p>
 ${real || dev}
 <p class="soft small">By signing in you accept the <a href="/terms">terms</a>. The <a href="/privacy">privacy page</a> says what is stored.</p>

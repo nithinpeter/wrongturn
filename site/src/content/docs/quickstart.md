@@ -7,7 +7,7 @@ You need an agent that runs, and a repository on GitHub. Your agent can be in an
 
 ## 1. Send what it did
 
-[Sign in](https://app.wrongturn.westringia.com) and make a project. It gives you two keys: one to send traces, and one to run checks.
+[Sign in](https://app.wrongturn.westringia.com) and create a project. It gives you two keys: one to send traces, and one to run checks.
 
 Add a few lines to your agent, [for your library](/send/), and set these where it runs:
 

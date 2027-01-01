@@ -23,6 +23,21 @@ for (const button of document.querySelectorAll('[data-copy]')) {
 }
 `;
 
+/** A second press on a button does not send its form again. */
+const ONCE = `
+let sent = new WeakSet();
+addEventListener('submit', (event) => {
+  if (sent.has(event.target)) return event.preventDefault();
+  sent.add(event.target);
+  setTimeout(() => { event.submitter.disabled = true; });
+});
+addEventListener('pageshow', (event) => {
+  if (!event.persisted) return;
+  sent = new WeakSet();
+  for (const button of document.querySelectorAll('form button')) button.disabled = false;
+});
+`;
+
 /** Pinned, and checked by content where the browser can: this code sees who signs in. */
 const FIREBASE = 'https://www.gstatic.com/firebasejs/13.5.1';
 export const FIREBASE_FILES = {
@@ -137,7 +152,7 @@ if (box.dataset.key !== undefined) {
 export type PageName = 'plain' | 'signIn' | 'copy';
 
 export const SCRIPTS: Record<PageName, Script[]> = {
-  plain: [],
+  plain: [{ text: ONCE }],
   signIn: [{ type: 'importmap', text: JSON.stringify({ integrity: FIREBASE_FILES }) }, { type: 'module', text: SIGN_IN }],
-  copy: [{ text: COPY }],
+  copy: [{ text: ONCE }, { text: COPY }],
 };
